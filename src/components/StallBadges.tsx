@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Banknote, Gift, ShoppingBag } from 'lucide-react'
+import { Gift, ShoppingBag } from 'lucide-react'
 
 import { ProcessorLogo } from './ProcessorLogo'
 import { giftingPageUrl } from '../lib/giftingPage'
@@ -57,7 +57,7 @@ export function StallBadges({
 
   return (
     <ul
-      className={`flex flex-wrap items-center gap-1.5 ${align === 'center' ? 'justify-center' : 'justify-start'}`}
+      className={`flex flex-wrap items-center gap-1 ${align === 'center' ? 'justify-center' : 'justify-start'}`}
       aria-label="About this stall" data-testid="stall-badges">
       {known && (
         <li className={CAPSULE} data-testid="badge-status">
@@ -72,7 +72,7 @@ export function StallBadges({
       {selling && (
         <li className={CAPSULE} data-testid="badge-payments">
           <span className="sr-only">Takes online payments through </span>
-          <ProcessorLogo processor={processor} className="h-3.5 w-3.5 shrink-0" />
+          <ProcessorLogo processor={processor} className="h-3 w-3 shrink-0" />
           {processorName(processor)}
         </li>
       )}
@@ -96,7 +96,7 @@ export function StallBadges({
       )}
       {currency && (
         <li className={CAPSULE} data-testid="badge-currency">
-          <Banknote className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          {/* No glyph: a currency code says what it is, and the row stays on one line. */}
           <span className="sr-only">Vouchers in </span>
           {currency}
         </li>
@@ -107,10 +107,13 @@ export function StallBadges({
 
 /**
  * A hairline capsule: 32px tall, 13px medium text with tabular figures, the glyph one step
- * quieter than the words. The same in every badge, so the row reads as one object.
+ * quieter than the words. The same in every badge, so the row reads as one object. Padding is
+ * tight enough that the usual four (open, payments, gifting, currency) sit on one line of a
+ * phone-width card. A brand mark is solid where the line icons are stroked, so it is drawn a
+ * size smaller to carry the same visual weight.
  */
 const CAPSULE =
-  'inline-flex h-8 items-center gap-1.5 rounded-full border border-mono-200 px-3 text-[13px] font-medium tabular-nums text-mono-700 dark:border-mono-800 dark:text-mono-300 [&>svg]:text-mono-500'
+  'inline-flex h-8 items-center gap-1 rounded-full border border-mono-200 px-2.5 text-[13px] font-medium tabular-nums text-mono-700 dark:border-mono-800 dark:text-mono-300 [&>svg]:text-mono-500'
 
 /** The two badges that go somewhere: pressed and focus states, and a 44px hit area. */
 const LINK =
