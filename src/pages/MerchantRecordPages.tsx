@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
-  Clock,
   MinusCircle,
   ReceiptText,
   type LucideIcon,
@@ -51,6 +50,8 @@ import {
   type VoucherRecord,
 } from '../lib/issuedVoucher'
 import { cashbackClaimLabel, refreshCashbackClaims } from '../lib/cashbackVouchers'
+import { ClaimedPie } from '../components/ui/ClaimedPie'
+import { claimedMap, claimedPercent, pieExpiry } from '../lib/claimedPie'
 import {
   describeRail,
   describeWarrant,
@@ -258,6 +259,15 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
 
   const { visible, page, pageCount, setPage } = usePagination(issued ?? [])
 
+  // Claimed so far, per voucher, from the SAME join the voucher screen sums
+  // (`isClaim`), so the pie on a row and the bar behind it cannot disagree.
+  // Only the visible page is summed: a page is a handful of rows, the
+  // history can be hundreds.
+  const claimedByRow = useMemo(
+    () => claimedMap(state?.transactions, visible),
+    [state, visible],
+  )
+
   // Once per opening, not on every reload. The status write-back fires the
   // wallet's change event, which reloads `state`, so without the ref one
   // refresh would trigger the next. Only open cashback rows are asked.
@@ -323,7 +333,15 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
             : 'None yet. Vouchers you sell and Cashlinks you create show up here.'}
         </EmptyRow>
       ) : (
-        visible.map((tx) => <IssuedCouponRow key={tx.id} tx={tx} now={state?.loadedAt ?? 0} stallPubkey={stallPubkey} />)
+        visible.map((tx) => (
+          <IssuedCouponRow
+            key={tx.id}
+            tx={tx}
+            now={state?.loadedAt ?? 0}
+            claimedMinor={claimedByRow.get(tx.id) ?? 0}
+            stallPubkey={stallPubkey}
+          />
+        ))
       )}
     </ListFrame>
   )
@@ -348,6 +366,10 @@ export function ExpiringVouchersPage() {
   const expiring =
     state === null ? null : expiringSoon(state.transactions, { now: state.loadedAt })
   const { visible, page, pageCount, setPage } = usePagination(expiring ?? [])
+  const claimedByRow = useMemo(
+    () => claimedMap(state?.transactions, visible),
+    [state, visible],
+  )
 
   return (
     <ListFrame
@@ -370,7 +392,14 @@ export function ExpiringVouchersPage() {
       ) : (
         // The same row as the issued list: an expiring voucher IS an issued
         // voucher, and its row already leads with the expiry date.
-        visible.map((tx) => <IssuedCouponRow key={tx.id} tx={tx} now={state?.loadedAt ?? 0} />)
+        visible.map((tx) => (
+          <IssuedCouponRow
+            key={tx.id}
+            tx={tx}
+            now={state?.loadedAt ?? 0}
+            claimedMinor={claimedByRow.get(tx.id) ?? 0}
+          />
+        ))
       )}
     </ListFrame>
   )
@@ -636,7 +665,7 @@ export function VoucherRecordDetail({ voucher, stallPubkey }: { voucher: Voucher
             knowable from here beyond what came back to this device, and the
             claimed figure above is the honest version of that question.
 
-            Carries the SAME red clock the list row shows, because a merchant
+            Carries the SAME red pie the list row shows, because a merchant
             arrives here by tapping that row and the mark they tapped has to
             be the mark they land on. A state that is loud on one screen and a
             plain word on the next reads as two different states — the spatial
@@ -647,7 +676,13 @@ export function VoucherRecordDetail({ voucher, stallPubkey }: { voucher: Voucher
             expired ? (
               <span className="flex items-center gap-1.5 text-mono-900 dark:text-mono-50">
                 Expired
-                <Clock className="h-[1em] w-[1em] shrink-0 text-red-500" aria-hidden="true" />
+                <span className="flex shrink-0" aria-hidden="true">
+                  <ClaimedPie
+                    percent={claimedPercent(claimedMinor, row.amount)}
+                    tone="urgent"
+                    className="h-[1em] w-[1em]"
+                  />
+                </span>
               </span>
             ) : (
               'Issued'
@@ -855,8 +890,8 @@ function ClaimedBar({
   // come back for more than one row recorded going out — see the floor on
   // `outstandingMinor` — and a bar overflowing its track would read as a
   // rendering fault rather than as the data oddity it is.
-  const claimedPercent =
-    faceMinor > 0 ? Math.min(100, Math.round((claimedMinor / faceMinor) * 100)) : 0
+  // Shared with the list's pie, so a row reading 99% never lands on a full bar.
+  const percent = claimedPercent(claimedMinor, faceMinor)
 
   return (
     <div className="mt-4">
@@ -880,7 +915,7 @@ function ClaimedBar({
           // the rest of the app uses; `motion-reduce` drops the movement and
           // keeps the value, which is what the setting actually asks for.
           className="h-full rounded-full bg-green-600 transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
-          style={{ width: `${claimedPercent}%` }}
+          style={{ width: `${percent}%` }}
         />
       </div>
 
@@ -1004,7 +1039,18 @@ function EvidenceRow({ label, line }: { label: string; line: EvidenceLine }) {
   )
 }
 
-function IssuedCouponRow({ tx, now, stallPubkey }: { tx: WalletTransaction; now: number; stallPubkey?: string }) {
+function IssuedCouponRow({
+  tx,
+  now,
+  claimedMinor,
+  stallPubkey,
+}: {
+  tx: WalletTransaction
+  now: number
+  /** Sum of the claims against this voucher, see `claimedByRow`. */
+  claimedMinor: number
+  stallPubkey?: string
+}) {
   // Expiry is the one thing a merchant gets asked about after the sale ("how
   // long do I have?"), so it leads the second line rather than hiding in detail.
   // `now` is the load time, not a fresh clock read — see useMerchantTransactions.
@@ -1013,6 +1059,8 @@ function IssuedCouponRow({ tx, now, stallPubkey }: { tx: WalletTransaction; now:
   // and a merchant's list is mostly repeat customers.
   const customer = useIdentity(tx.counterparty)
   const claimLabel = cashbackClaimLabel(tx)
+  const percent = claimedPercent(claimedMinor, tx.amount)
+  const pie = pieExpiry(tx.expiresAt, now)
   // A card sale's processor reference, compact and copyable (#267). The copy
   // button sits OUTSIDE the row's link: a button nested in an anchor is
   // invalid HTML and a tap on it would also navigate.
@@ -1031,7 +1079,16 @@ function IssuedCouponRow({ tx, now, stallPubkey }: { tx: WalletTransaction; now:
       to={`/merchant/coupon/${encodeURIComponent(tx.voucherId ?? '')}`}
       className="flex items-center gap-3 p-4 press-row"
     >
-      <Clock className={`h-4 w-4 shrink-0 ${expired ? 'text-red-500' : 'text-mono-400'}`} />
+      {/*
+        How much has come back, in place of the clock this row used to carry.
+        The clock flagged expiry; the wedge's colour now does (green, amber,
+        red from `expiryState`, the badge's thresholds), the "Expires ..."
+        words on the second line stay, and the accessible name says both, so
+        colour is never the only signal.
+      */}
+      <span className="flex shrink-0">
+        <ClaimedPie percent={percent} tone={pie.tone} label={`${percent}% claimed, ${pie.words}`} />
+      </span>
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium text-mono-900 dark:text-mono-50">
           {tx.memo || 'Voucher issued'}
