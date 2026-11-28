@@ -241,6 +241,9 @@ describe('Card payments review regressions', () => {
 
     // Act
     fireEvent.click(screen.getByRole('button', { name: /Stop taking online payments/ }))
+    // The warning names the button that exists now, not the removed "I already have a Stripe account".
+    expect(screen.getByText(/Choose Connect to Stripe to\s+use it again/)).toBeTruthy()
+    expect(screen.queryByText(/I already have a/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /^Stop$/ }))
 
     // Assert
