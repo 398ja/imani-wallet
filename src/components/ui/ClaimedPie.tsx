@@ -17,7 +17,8 @@ import { R_RING, wedgePath, type PieTone } from '../../lib/claimedPie'
 
 const FILL: Record<PieTone, string> = {
   fine: 'text-green-600 dark:text-green-400',
-  soon: 'text-amber-500 dark:text-amber-400',
+  // 600, not 500: a graphic needs 3:1 against the row (WCAG 1.4.11), and amber-500 on white is ~2.1:1.
+  soon: 'text-amber-600 dark:text-amber-400',
   urgent: 'text-red-600 dark:text-red-400',
 }
 
@@ -36,18 +37,22 @@ export function ClaimedPie({
 }) {
   const p = Number.isFinite(percent) ? Math.min(100, Math.max(0, Math.round(percent))) : 0
   const d = wedgePath(p)
+  const name = label ?? `${p}% claimed`
   return (
     <svg
       viewBox="0 0 16 16"
       fill="none"
       role="img"
-      aria-label={label ?? `${p}% claimed`}
+      aria-label={name}
       data-percent={p}
       data-tone={tone}
       className={`shrink-0 text-mono-400 dark:text-mono-500 ${className}`}
     >
       {/* The ring turns red too on the last day or once expired, so a voucher with nothing
           claimed (no wedge to colour) still carries the red the clock used to show. */}
+      {/* The same words as a tooltip for a pointer, so the glyph explains itself on hover
+          without a caption taking width from the row's own lines. */}
+      <title>{name}</title>
       <circle cx={8} cy={8} r={R_RING} stroke="currentColor" strokeWidth={1.5} className={tone === 'urgent' ? FILL.urgent : undefined} />
       {d ? <path d={d} fill="currentColor" className={FILL[tone]} /> : null}
     </svg>

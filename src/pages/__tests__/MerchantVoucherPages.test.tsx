@@ -131,6 +131,9 @@ function showVoucher(voucherId: string, transactions: Record<string, unknown>[])
   )
 }
 
+// The pie's hover title also says "N% claimed"; these tests read the page's own line.
+const NOT_TITLES = { ignore: 'script, style, title' }
+
 describe('the vouchers list', () => {
   it('shows the ones still valid, and says that is what it is showing', async () => {
     showList([issued({ id: 'live', inDays: 30 }), issued({ id: 'gone', inDays: -3 })])
@@ -256,7 +259,7 @@ describe('one voucher', () => {
       claim({ id: 'v1', amount: 250 }),
     ])
 
-    await waitFor(() => expect(screen.getByText(/claimed/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/claimed/, NOT_TITLES)).toBeTruthy())
     // 650 claimed of 1000, so 350 still out there. Matched loosely because the
     // currency formatter separates FCFA from its figure with a non-breaking
     // space, which a literal written by hand does not contain.
@@ -282,11 +285,11 @@ describe('one voucher', () => {
   it('shows nothing claimed on a voucher that has not come back', async () => {
     showVoucher('v1', [issued({ id: 'v1', amount: 1000, inDays: 30 })])
 
-    await waitFor(() => expect(screen.getByText(/claimed/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/claimed/, NOT_TITLES)).toBeTruthy())
     // Anchored to its own word rather than searched for loose: a bare "0" also
     // appears under Details as the currency's decimal count, and that match
     // would pass for the wrong reason.
-    expect(screen.getByText(/claimed/).textContent).toMatch(/\b0\b/)
+    expect(screen.getByText(/claimed/, NOT_TITLES).textContent).toMatch(/\b0\b/)
     // Nothing claimed means the whole face value is still out there.
     expect(screen.getByText(/1[\s,]?000\s*outstanding/)).toBeTruthy()
     // No empty "Claims" box under a line that already said zero.
@@ -361,7 +364,7 @@ describe('one voucher', () => {
   it('goes back to the list it was opened from', async () => {
     showVoucher('v1', [issued({ id: 'v1', inDays: 30 })])
 
-    await waitFor(() => expect(screen.getByText(/claimed/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/claimed/, NOT_TITLES)).toBeTruthy())
     expect(screen.getByRole('link', { name: /Vouchers/ }).getAttribute('href')).toBe(
       '/merchant/coupons',
     )
@@ -374,7 +377,7 @@ describe('one voucher', () => {
     // becomes unreachable from the coupon it produced.
     showVoucher('v1', [issued({ id: 'v1', inDays: 30 })])
 
-    await waitFor(() => expect(screen.getByText(/claimed/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/claimed/, NOT_TITLES)).toBeTruthy())
     expect(
       screen.getByRole('link', { name: /The sale this came from/ }).getAttribute('href'),
     ).toBe('/transaction/issued%3Av1')
@@ -386,7 +389,7 @@ describe('one voucher', () => {
     // what they owe; the number is the same and the word is not.
     showVoucher('v1', [issued({ id: 'v1', amount: 1000, inDays: -3 })])
 
-    await waitFor(() => expect(screen.getByText(/claimed/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/claimed/, NOT_TITLES)).toBeTruthy())
     expect(screen.getByText(/lapsed/)).toBeTruthy()
     expect(screen.queryByText(/outstanding/)).toBeNull()
   })
@@ -522,7 +525,7 @@ describe('claims against one voucher', () => {
     expect(screen.getByText('v1')).toBeTruthy()
     expect(screen.getByText(/1[\s,]?000/)).toBeTruthy()
     expect(screen.getAllByText(/400/).length).toBeGreaterThan(0)
-    expect(screen.getByText(/claimed/)).toBeTruthy()
+    expect(screen.getByText(/claimed/, NOT_TITLES)).toBeTruthy()
     expect(screen.getByText(/600\s*outstanding/)).toBeTruthy()
   })
 

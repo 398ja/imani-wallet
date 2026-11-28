@@ -85,7 +85,7 @@ describe('ClaimedPie', () => {
   })
   it.each([
     ['fine', 'text-green-600', 'dark:text-green-400'],
-    ['soon', 'text-amber-500', 'dark:text-amber-400'],
+    ['soon', 'text-amber-600', 'dark:text-amber-400'],
     ['urgent', 'text-red-600', 'dark:text-red-400'],
   ] as const)('fills the wedge for %s', (tone, light, dark) => {
     const { container } = render(<ClaimedPie percent={50} tone={tone} />)
@@ -109,5 +109,11 @@ describe('ClaimedPie', () => {
       expect(container.querySelector('circle')!.getAttribute('class') ?? '').not.toMatch(/text-(red|amber|green)/)
       unmount()
     }
+  })
+
+  it('explains itself on hover with the same words as its accessible name', () => {
+    const { container } = render(<ClaimedPie percent={40} tone="soon" label="40% claimed, expires in 3 days" />)
+    expect(container.querySelector('svg > title')!.textContent).toBe('40% claimed, expires in 3 days')
+    expect(container.querySelector('svg')!.getAttribute('aria-label')).toBe('40% claimed, expires in 3 days')
   })
 })
