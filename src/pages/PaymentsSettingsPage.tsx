@@ -888,8 +888,8 @@ export function PaymentsSettingsPage({
               {stripe && (
                 <>
                   {' '}If you want to connect a different Stripe account, stop first, then connect again.
-                  Your earlier Stripe account stays in your Stripe login. Choose I already have a
-                  Stripe account to use it again.
+                  Your earlier Stripe account stays in your Stripe login. Choose Connect to Stripe to
+                  use it again.
                   {oauth && ' You can also remove Imani in Stripe, under connected apps.'}
                 </>
               )}
