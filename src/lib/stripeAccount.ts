@@ -150,7 +150,7 @@ export type OAuthStartResult =
   | Exclude<StripeResult, { kind: 'ok' }>
 
 /**
- * Begin the "I already have a Stripe account" route. The URL is checked against Stripe's own
+ * Begin the "Connect to Stripe" route. The URL is checked against Stripe's own
  * hosts before anyone navigates to it, for the open-redirect reason {@link stripeUrl} gives.
  */
 export async function startStripeOAuth(): Promise<OAuthStartResult> {

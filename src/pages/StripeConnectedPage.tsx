@@ -13,7 +13,7 @@ function failureWords(result: { reason: string; code?: string }): string {
 }
 
 /**
- * Where Stripe sends the stall back after "I already have a Stripe account".
+ * Where Stripe sends the stall back after "Connect to Stripe".
  *
  * In this order, and only this order (spec, "The OAuth return page"):
  *

@@ -18,11 +18,15 @@ const m = vi.hoisted(() => ({
   summary: vi.fn(),
   saveSettings: vi.fn(),
   readSettings: vi.fn(),
+  oauth: vi.fn(),
+  connect: vi.fn(),
 }))
 vi.mock('../../lib/stripeAccount', async (orig) => ({
   ...(await orig<typeof import('../../lib/stripeAccount')>()),
   fetchStripeStatus: m.status,
   refreshStripe: m.refresh,
+  startStripeOAuth: m.oauth,
+  connectStripe: m.connect,
 }))
 vi.mock('../../lib/instalments', async (orig) => ({
   ...(await orig<typeof import('../../lib/instalments')>()),
@@ -89,14 +93,54 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('PaymentsSettingsPage monthly payments', () => {
-  it('offers both connect routes only when nothing is connected', async () => {
+  // One route: the stall's own account. Imani no longer offers to create one (Stripe's page does).
+  it('offers only Connect your Stripe account, with the create-on-Stripe hint, and only when nothing is connected', async () => {
     open(disconnected())
-    expect(await screen.findByRole('button', { name: /I already have a Stripe account/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Create a Stripe account/ })).toBeTruthy()
+    const connect = await screen.findByRole('button', { name: /Connect to Stripe/ })
+    expect(connect.textContent?.trim()).toBe('Connect to Stripe')
+    expect(connect.querySelector('[data-testid="logo-stripe"]')?.getAttribute('fill')).toBe('currentColor')
+    expect(screen.queryByRole('button', { name: /Create a Stripe account/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /I already have a Stripe account/ })).toBeNull()
+    const hint = document.getElementById(connect.getAttribute('aria-describedby') ?? '')
+    expect(hint?.textContent).toBe('No Stripe account? You can create one on the next screen.')
     cleanup()
     open(liveStatus())
     await screen.findByText('Taking card payments')
-    expect(screen.queryByRole('button', { name: /I already have a Stripe account/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Connect to Stripe/ })).toBeNull()
+  })
+
+  it('Connect goes to Stripe’s consent page, never to hosted onboarding', async () => {
+    m.oauth.mockResolvedValue({ kind: 'ok', authorizeUrl: 'https://connect.stripe.com/oauth/authorize?x=1' })
+    const assign = vi.fn()
+    const original = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, set href(v: string) { assign(v) } } })
+    try {
+      open(disconnected())
+      fireEvent.click(await screen.findByRole('button', { name: /Connect to Stripe/ }))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://connect.stripe.com/oauth/authorize?x=1'))
+      expect(m.connect).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original })
+    }
+  })
+
+  it('a deployment without OAuth falls back to hosted onboarding in the same tap', async () => {
+    m.oauth.mockResolvedValue({ kind: 'refused', reason: 'off', code: 'OAUTH_DISABLED' })
+    m.connect.mockResolvedValue({ kind: 'error', reason: 'stop here' })
+    open(disconnected())
+    fireEvent.click(await screen.findByRole('button', { name: /Connect to Stripe/ }))
+    await waitFor(() => expect(m.connect).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText('stop here')).toBeTruthy()
+    // The next tap goes straight there, without asking for OAuth again.
+    fireEvent.click(screen.getByRole('button', { name: /Connect to Stripe/ }))
+    await waitFor(() => expect(m.connect).toHaveBeenCalledTimes(2))
+    expect(m.oauth).toHaveBeenCalledTimes(1)
+  })
+
+  it('a stall with an account Imani created still gets Finish setting up', async () => {
+    open(liveStatus({ status: 'pending', chargesEnabled: false, connectionType: 'CREATED' }))
+    expect(await screen.findByRole('button', { name: /Finish setting up/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Connect to Stripe/ })).toBeNull()
   })
 
   it('an OAuth account not live gets Open Stripe, not Finish setting up', async () => {

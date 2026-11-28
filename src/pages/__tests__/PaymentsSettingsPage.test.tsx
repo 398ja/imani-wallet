@@ -17,8 +17,8 @@ const published = vi.hoisted(() => ({ events: [] as unknown[], ok: 1 }))
 vi.mock('../../lib/stripeAccount', async (orig) => ({
   // The real pure helpers (refusalWords and friends); only the network calls are replaced.
   ...(await orig<typeof import('../../lib/stripeAccount')>()),
-  // Monthly payments split Connect Stripe into "I already have a Stripe account" (OAuth) and
-  // "Create a Stripe account" (the hosted onboarding these tests are about).
+  // Connect is the stall's own account (OAuth). This deployment has it off, so Connect falls back to
+  // the hosted onboarding these tests are about.
   startStripeOAuth: async () => ({ kind: 'refused', reason: 'off', code: 'OAUTH_DISABLED' }),
   fetchStripeStatus: async () => stripe.status,
   refreshStripe: async () => stripe.status,
@@ -84,7 +84,7 @@ describe('Card payments through Stripe or PayPal', () => {
 
   it('offers no choice when PayPal is off, exactly as before', async () => {
     renderPage(essentials)
-    await waitFor(() => expect(screen.getByRole('button', { name: /Create a Stripe account/ })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: /Connect to Stripe/ })).toBeTruthy())
     expect(screen.queryByTestId('card-processor-choice')).toBeNull()
   })
 
@@ -92,7 +92,10 @@ describe('Card payments through Stripe or PayPal', () => {
     renderPage(essentials, {}, true)
     await waitFor(() => expect(screen.getByTestId('card-processor-choice')).toBeTruthy())
     fireEvent.click(screen.getByLabelText('PayPal'))
-    const connect = await screen.findByRole('button', { name: /Connect PayPal/ })
+    const connect = await screen.findByRole('button', { name: /Connect to PayPal/ })
+    // Named like Stripe's, with PayPal's own mark in the button's colour (black and white).
+    expect(connect.textContent?.trim()).toBe('Connect to PayPal')
+    expect(connect.querySelector('[data-testid="logo-paypal"]')?.getAttribute('fill')).toBe('currentColor')
     expect(screen.getByText(/paid directly by PayPal/)).toBeTruthy()
     await act(async () => {
       fireEvent.click(connect)
@@ -139,7 +142,7 @@ describe('Card payments by plan', () => {
     // Assert
     await waitFor(() => expect(screen.getByTestId('card-payments-locked')).toBeTruthy())
     expect(screen.getByText(/part of Essentials and above/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /Create a Stripe account/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Connect to Stripe/ })).toBeNull()
   })
 
   it('offers Connect Stripe on Essentials', async () => {
@@ -147,7 +150,7 @@ describe('Card payments by plan', () => {
     renderPage(essentials)
 
     // Assert
-    await waitFor(() => expect(screen.getByRole('button', { name: /Create a Stripe account/ })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: /Connect to Stripe/ })).toBeTruthy())
     expect(screen.queryByTestId('card-payments-locked')).toBeNull()
   })
 
@@ -255,7 +258,7 @@ describe('Card payments review regressions', () => {
     // Assert
     await waitFor(() => expect(screen.getByText('The merchant service is unreachable.')).toBeTruthy())
     expect(screen.queryByTestId('card-payments-locked')).toBeNull()
-    expect(screen.queryByRole('button', { name: /Create a Stripe account/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Connect to Stripe/ })).toBeNull()
   })
 
   it('does not claim to take cards while the plan is unchecked and nothing is published', async () => {
@@ -284,7 +287,7 @@ describe('Card payments review regressions', () => {
       })
 
       // Assert
-      await waitFor(() => expect(screen.getByRole('button', { name: /Create a Stripe account/ })).toBeTruthy())
+      await waitFor(() => expect(screen.getByRole('button', { name: /Connect to Stripe/ })).toBeTruthy())
     } finally {
       vi.useRealTimers()
     }
@@ -301,7 +304,7 @@ describe('Card payments review regressions', () => {
     fireEvent.click(screen.getByRole('button', { name: /Check again/ }))
 
     // Assert
-    await waitFor(() => expect(screen.getByRole('button', { name: /Create a Stripe account/ })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: /Connect to Stripe/ })).toBeTruthy())
     expect(screen.queryByTestId('card-payments-locked')).toBeNull()
   })
 
@@ -314,10 +317,10 @@ describe('Card payments review regressions', () => {
       reason: 'Card payments are part of Essentials and above. Upgrade your plan to connect Stripe. Nothing was changed.',
     }
     renderPage(outage)
-    await waitFor(() => expect(screen.getByRole('button', { name: /Create a Stripe account/ })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: /Connect to Stripe/ })).toBeTruthy())
 
     // Act
-    fireEvent.click(screen.getByRole('button', { name: /Create a Stripe account/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Connect to Stripe/ }))
 
     // Assert
     await waitFor(() => expect(screen.getByText(/Upgrade your plan to connect Stripe/)).toBeTruthy())

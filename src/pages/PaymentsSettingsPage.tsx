@@ -15,6 +15,7 @@ import {
 } from '../lib/stripeAccount'
 import { connectPaypal, disconnectPaypal, fetchPaypalStatus, refreshPaypal } from '../lib/paypalAccount'
 import { chooseCardAccount } from '../lib/cardAccount'
+import { ProcessorLogo } from '../components/ProcessorLogo'
 import { paypalEnabled, processorName, processorOf, type CardProcessor } from '../lib/cardProcessor'
 import { reconcileCardOffer } from '../lib/cardOffer'
 import { reconcileInstalmentOffer } from '../lib/instalmentOffer'
@@ -110,7 +111,7 @@ export function PaymentsSettingsPage({
   const [note, setNote] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [plan, setPlan] = useState<CardPaymentsPlan>('unknown')
-  /** `OAUTH_DISABLED` hides the route rather than showing an error. */
+  /** `OAUTH_DISABLED`: this deployment has no Stripe consent page, so Connect uses hosted onboarding. */
   const [oauthDisabled, setOauthDisabled] = useState(false)
   /** Turning monthly payments on: the disclosure is open and waiting for the terms checkbox. */
   const [offeringMonthly, setOfferingMonthly] = useState(false)
@@ -375,10 +376,18 @@ export function PaymentsSettingsPage({
     }
   }
 
-  /** "I already have a Stripe account": off to Stripe's consent page. */
+  /**
+   * "Connect to Stripe": off to Stripe's consent page, where a stall with an account logs
+   * in and one without creates it there. The stall then owns a Standard account and pays its own
+   * fees, which is also what monthly payments need, so Imani no longer offers to create one itself.
+   * A deployment without OAuth configured (`OAUTH_DISABLED`) falls back to hosted onboarding in the
+   * same tap, so Connect always leads somewhere.
+   */
   const startOAuth = async () => {
+    if (oauthDisabled) return act(connectStripe, true)
     setBusy(true)
     setNote(null)
+    let fallBack = false
     try {
       const result = await startStripeOAuth()
       if (result.kind === 'ok') {
@@ -388,12 +397,15 @@ export function PaymentsSettingsPage({
       if (result.kind === 'refused' && result.code === 'OAUTH_DISABLED') {
         // Not an error: this route simply is not offered here.
         setOauthDisabled(true)
-        return
+        fallBack = true
+      } else {
+        setError(refusalWords(result))
       }
-      setError(refusalWords(result))
     } finally {
       setBusy(false)
     }
+    // Outside the try, after busy is cleared: `act` sets its own.
+    if (fallBack) await act(connectStripe, true)
   }
 
   useEffect(() => {
@@ -790,28 +802,23 @@ export function PaymentsSettingsPage({
           </fieldset>
         )}
 
-        {/* Stripe: two routes (monthly payments spec, "Connect: two routes"). The stall's own
-            account first, unless the deployment has not configured OAuth. */}
-        {!connected && !notInPlan && stripe && !oauthDisabled && (
-          <Button size="lg" disabled={busy} onClick={startOAuth}>
-            <CreditCard className="mr-2 h-5 w-5" aria-hidden /> I already have a Stripe account
-          </Button>
+        {/* One route: the stall's own Stripe account. Stripe's page lets someone without one create
+            it there, so "Create a Stripe account" (an account Imani creates) is no longer offered.
+            Stalls that already have one keep it: Finish setting up below still serves them. */}
+        {!connected && !notInPlan && stripe && (
+          <>
+            <Button size="lg" disabled={busy} onClick={() => void startOAuth()} aria-describedby="stripe-connect-hint">
+              <ProcessorLogo processor="stripe" className="mr-2 h-5 w-5" /> Connect to Stripe
+            </Button>
+            <p id="stripe-connect-hint" className="text-sm text-mono-500">
+              No Stripe account? You can create one on the next screen.
+            </p>
+          </>
         )}
 
-        {!connected && !notInPlan && (
-          <Button
-            size="lg"
-            variant={stripe && !oauthDisabled ? 'outline' : undefined}
-            disabled={busy}
-            onClick={() => act(processor === 'paypal' ? connectPaypal : connectStripe, true)}
-          >
-            {stripe && !oauthDisabled ? (
-              'Create a Stripe account'
-            ) : (
-              <>
-                <CreditCard className="mr-2 h-5 w-5" aria-hidden /> Connect {name}
-              </>
-            )}
+        {!connected && !notInPlan && !stripe && (
+          <Button size="lg" disabled={busy} onClick={() => act(connectPaypal, true)}>
+            <ProcessorLogo processor="paypal" className="mr-2 h-5 w-5" /> Connect to {name}
           </Button>
         )}
 
