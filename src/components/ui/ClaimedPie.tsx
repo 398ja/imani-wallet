@@ -2,7 +2,7 @@
  * How much of a voucher has come back, as a tiny pie.
  *
  * Sits where the vouchers list used to show a clock. The ring and the empty
- * part are neutral mono; only the claimed wedge takes a colour, and that
+ * part are neutral mono (the ring goes red when urgent, see below); the claimed wedge takes a colour, and that
  * colour is the voucher's expiry tone (`pieExpiry`): green while fine, amber
  * inside the week, red on the last day or once expired. The same palette as
  * `ExpiryBadge`, with lighter shades in dark mode so the wedge keeps its
@@ -46,7 +46,9 @@ export function ClaimedPie({
       data-tone={tone}
       className={`shrink-0 text-mono-400 dark:text-mono-500 ${className}`}
     >
-      <circle cx={8} cy={8} r={R_RING} stroke="currentColor" strokeWidth={1.5} />
+      {/* The ring turns red too on the last day or once expired, so a voucher with nothing
+          claimed (no wedge to colour) still carries the red the clock used to show. */}
+      <circle cx={8} cy={8} r={R_RING} stroke="currentColor" strokeWidth={1.5} className={tone === 'urgent' ? FILL.urgent : undefined} />
       {d ? <path d={d} fill="currentColor" className={FILL[tone]} /> : null}
     </svg>
   )

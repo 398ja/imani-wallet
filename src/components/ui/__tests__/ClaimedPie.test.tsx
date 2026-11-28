@@ -95,4 +95,19 @@ describe('ClaimedPie', () => {
     expect(path.getAttribute('class')).toContain(dark)
     expect(container.querySelector('svg')!.getAttribute('data-tone')).toBe(tone)
   })
+
+  // Review: with 0% claimed there is no wedge, so an expired voucher would lose its red. The ring carries it.
+  it('an urgent voucher with nothing claimed still shows red, on the ring', () => {
+    const { container } = render(<ClaimedPie percent={0} tone="urgent" />)
+    expect(container.querySelector('path')).toBeNull()
+    expect(container.querySelector('circle')!.getAttribute('class')).toContain('text-red-600')
+  })
+
+  it('a fine or soon ring stays neutral', () => {
+    for (const tone of ['fine', 'soon'] as const) {
+      const { container, unmount } = render(<ClaimedPie percent={0} tone={tone} />)
+      expect(container.querySelector('circle')!.getAttribute('class') ?? '').not.toMatch(/text-(red|amber|green)/)
+      unmount()
+    }
+  })
 })
