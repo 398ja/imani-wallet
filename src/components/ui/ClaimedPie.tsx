@@ -1,0 +1,53 @@
+/**
+ * How much of a voucher has come back, as a tiny pie.
+ *
+ * Sits where the vouchers list used to show a clock. The ring and the empty
+ * part are neutral mono; only the claimed wedge takes a colour, and that
+ * colour is the voucher's expiry tone (`pieExpiry`): green while fine, amber
+ * inside the week, red on the last day or once expired. The same palette as
+ * `ExpiryBadge`, with lighter shades in dark mode so the wedge keeps its
+ * contrast on a dark row.
+ *
+ * Geometry is a 16 unit grid drawn at 16px (`h-4 w-4`, the clock's size), so
+ * one unit is one CSS pixel: whole-pixel centre and radii, a 1.5px ring like
+ * the lucide icons beside it, and a 1.25px gap between ring and wedge so the
+ * two never blur together at 1x. At 2x every edge lands on a device pixel.
+ */
+import { R_RING, wedgePath, type PieTone } from '../../lib/claimedPie'
+
+const FILL: Record<PieTone, string> = {
+  fine: 'text-green-600 dark:text-green-400',
+  soon: 'text-amber-500 dark:text-amber-400',
+  urgent: 'text-red-600 dark:text-red-400',
+}
+
+export function ClaimedPie({
+  percent,
+  tone = 'fine',
+  className = 'h-4 w-4',
+  label,
+}: {
+  /** 0..100; out of range and non-numbers are clamped. */
+  percent: number
+  tone?: PieTone
+  className?: string
+  /** Replaces the default "N% claimed" accessible name. */
+  label?: string
+}) {
+  const p = Number.isFinite(percent) ? Math.min(100, Math.max(0, Math.round(percent))) : 0
+  const d = wedgePath(p)
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      role="img"
+      aria-label={label ?? `${p}% claimed`}
+      data-percent={p}
+      data-tone={tone}
+      className={`shrink-0 text-mono-400 dark:text-mono-500 ${className}`}
+    >
+      <circle cx={8} cy={8} r={R_RING} stroke="currentColor" strokeWidth={1.5} />
+      {d ? <path d={d} fill="currentColor" className={FILL[tone]} /> : null}
+    </svg>
+  )
+}

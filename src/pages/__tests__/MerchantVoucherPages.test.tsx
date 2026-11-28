@@ -188,6 +188,66 @@ describe('the vouchers list', () => {
   })
 })
 
+describe('the claimed pie on each row', () => {
+  const pie = (name: RegExp) => screen.findByRole('img', { name })
+  const tone = (el: HTMLElement) => el.getAttribute('data-tone')
+
+  it('shows the claimed share of each voucher, from its claims', async () => {
+    showList([
+      issued({ id: 'half', amount: 1000, inDays: 30 }),
+      claim({ id: 'half', amount: 400 }),
+      claim({ id: 'half', amount: 100 }),
+      issued({ id: 'none', amount: 1000, inDays: 30 }),
+    ])
+    expect(await pie(/^50% claimed, expires in/)).toBeTruthy()
+    expect(await pie(/^0% claimed, expires in/)).toBeTruthy()
+    expect(document.querySelector('.lucide-clock')).toBeNull()
+  })
+
+  it('ignores claims in another unit, the same join the voucher screen uses', async () => {
+    showList([
+      issued({ id: 'v', amount: 1000, inDays: 30 }),
+      { ...claim({ id: 'v', amount: 500 }), unit: 'EUR', decimals: 2 },
+    ])
+    expect(await pie(/^0% claimed/)).toBeTruthy()
+  })
+
+  it('caps an over-claimed voucher at 100%', async () => {
+    showList([issued({ id: 'v', amount: 1000, inDays: 30 }), claim({ id: 'v', amount: 1500 })])
+    expect(await pie(/^100% claimed/)).toBeTruthy()
+  })
+
+  it('is green when the voucher is fine', async () => {
+    showList([issued({ id: 'v', amount: 1000, inDays: 30 }), claim({ id: 'v', amount: 400 })])
+    expect(tone(await pie(/^40% claimed, expires in \d+ days$/))).toBe('fine')
+  })
+
+  it('is green with no expiry, and says so', async () => {
+    showList([issued({ id: 'v', amount: 1000 }), claim({ id: 'v', amount: 400 })])
+    expect(tone(await pie(/^40% claimed, no expiry$/))).toBe('fine')
+  })
+
+  it('is amber inside the week, with the countdown in words', async () => {
+    showList([issued({ id: 'v', amount: 1000, inDays: 3.5 }), claim({ id: 'v', amount: 400 })])
+    expect(tone(await pie(/^40% claimed, expires in 3 days$/))).toBe('soon')
+    // The visible expiry text is still there.
+    expect(screen.getByText(/^Expires /)).toBeTruthy()
+  })
+
+  it('is red on the last day', async () => {
+    showList([issued({ id: 'v', amount: 1000, inDays: 0.5 }), claim({ id: 'v', amount: 400 })])
+    expect(tone(await pie(/^40% claimed, expires in \d+ hours$/))).toBe('urgent')
+  })
+
+  it('is red once expired, and still says Expired in words', async () => {
+    showList([issued({ id: 'gone', amount: 1000, inDays: -3 }), claim({ id: 'gone', amount: 250 })])
+    await waitFor(() => expect(screen.getByText('1 voucher has run out')).toBeTruthy())
+    fireEvent.click(screen.getByRole('switch', { name: /Include expired/ }))
+    expect(tone(await pie(/^25% claimed, expired /))).toBe('urgent')
+    expect(screen.getByText(/^Expired /)).toBeTruthy()
+  })
+})
+
 describe('one voucher', () => {
   it('says how much has been claimed and how much is still out there', async () => {
     showVoucher('v1', [
@@ -331,14 +391,14 @@ describe('one voucher', () => {
     expect(screen.queryByText(/outstanding/)).toBeNull()
   })
 
-  it('marks an expired voucher with the same red clock the list row used', async () => {
+  it('marks an expired voucher with the same red pie the list row used', async () => {
     // A merchant arrives here by tapping that row, so the mark they tapped has
     // to be the mark they land on — a state that is loud on one screen and a
     // plain word on the next reads as two different states.
     const { container } = showVoucher('v1', [issued({ id: 'v1', inDays: -3 })])
 
     await waitFor(() => expect(screen.getByText('Expired')).toBeTruthy())
-    expect(container.querySelector('.text-red-500')).toBeTruthy()
+    expect(container.querySelector('svg[data-tone="urgent"]')).toBeTruthy()
   })
 })
 
