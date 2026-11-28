@@ -40,7 +40,7 @@ async function call(path: string, init: RequestInit): Promise<PaypalResult> {
     if (response.status === 204) return { kind: 'ok', status: disconnectedPaypal() }
     if (!response.ok) {
       if (response.status === 401) {
-        return { kind: 'refused', reason: 'Your session has expired. Sign in again to manage card payments.' }
+        return { kind: 'refused', reason: 'Your session has expired. Sign in again to manage online payments.' }
       }
       return { kind: 'refused', reason: await refusalReason(response) }
     }

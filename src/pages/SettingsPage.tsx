@@ -123,8 +123,8 @@ export function SettingsPage({
               <SettingRow
                 to="/settings/payments"
                 icon={CreditCard}
-                label="Card payments"
-                hint="Take card payments for your vouchers"
+                label="Online payments"
+                hint="Take online payments for your vouchers"
               />
             )}
             {stallPubkey ? <OnlineShopRow stallPubkey={stallPubkey} status={status} /> : null}
@@ -191,8 +191,8 @@ function CardPaymentsRow({
     <SettingRow
       to="/settings/payments"
       icon={CreditCard}
-      label="Card payments"
-      hint={locked ? `Available on ${CARD_PAYMENTS_PLAN_NAME}` : 'Take card payments for your vouchers'}
+      label="Online payments"
+      hint={locked ? `Available on ${CARD_PAYMENTS_PLAN_NAME}` : 'Take online payments for your vouchers'}
       locked={locked}
     />
   )

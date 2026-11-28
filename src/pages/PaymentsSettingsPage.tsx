@@ -15,6 +15,7 @@ import {
 } from '../lib/stripeAccount'
 import { connectPaypal, disconnectPaypal, fetchPaypalStatus, refreshPaypal } from '../lib/paypalAccount'
 import { chooseCardAccount } from '../lib/cardAccount'
+import { ProcessorLogo } from '../components/ProcessorLogo'
 import { paypalEnabled, processorName, processorOf, type CardProcessor } from '../lib/cardProcessor'
 import { reconcileCardOffer } from '../lib/cardOffer'
 import { reconcileInstalmentOffer } from '../lib/instalmentOffer'
@@ -110,7 +111,7 @@ export function PaymentsSettingsPage({
   const [note, setNote] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [plan, setPlan] = useState<CardPaymentsPlan>('unknown')
-  /** `OAUTH_DISABLED` hides the route rather than showing an error. */
+  /** `OAUTH_DISABLED`: this deployment has no Stripe consent page, so Connect uses hosted onboarding. */
   const [oauthDisabled, setOauthDisabled] = useState(false)
   /** Turning monthly payments on: the disclosure is open and waiting for the terms checkbox. */
   const [offeringMonthly, setOfferingMonthly] = useState(false)
@@ -251,7 +252,7 @@ export function PaymentsSettingsPage({
         change.kind === 'republish'
           ? next.acceptsCards === true
             ? 'Shoppers can now buy your vouchers by card.'
-            : `Card payments are off: ${change.reason}.`
+            : `Online payments are off: ${change.reason}.`
           : `${paymentsTitle(intervalsRef.current)} are off: ${monthly.kind === 'republish' ? monthly.reason : ''}.`,
       )
     },
@@ -375,10 +376,18 @@ export function PaymentsSettingsPage({
     }
   }
 
-  /** "I already have a Stripe account": off to Stripe's consent page. */
+  /**
+   * "Connect to Stripe": off to Stripe's consent page, where a stall with an account logs
+   * in and one without creates it there. The stall then owns a Standard account and pays its own
+   * fees, which is also what monthly payments need, so Imani no longer offers to create one itself.
+   * A deployment without OAuth configured (`OAUTH_DISABLED`) falls back to hosted onboarding in the
+   * same tap, so Connect always leads somewhere.
+   */
   const startOAuth = async () => {
+    if (oauthDisabled) return act(connectStripe, true)
     setBusy(true)
     setNote(null)
+    let fallBack = false
     try {
       const result = await startStripeOAuth()
       if (result.kind === 'ok') {
@@ -388,12 +397,15 @@ export function PaymentsSettingsPage({
       if (result.kind === 'refused' && result.code === 'OAUTH_DISABLED') {
         // Not an error: this route simply is not offered here.
         setOauthDisabled(true)
-        return
+        fallBack = true
+      } else {
+        setError(refusalWords(result))
       }
-      setError(refusalWords(result))
     } finally {
       setBusy(false)
     }
+    // Outside the try, after busy is cleared: `act` sets its own.
+    if (fallBack) await act(connectStripe, true)
   }
 
   useEffect(() => {
@@ -544,7 +556,7 @@ export function PaymentsSettingsPage({
     return (
       <Screen>
         <BackLink to="/settings" label="Settings" />
-        <PageHeader title="Card payments" />
+        <PageHeader title="Online payments" />
         {/* Kept on the locked screen: a Starter stall that just disconnected lands here, and must
             still be told whether its withdrawal reached the relays. */}
         {error && (
@@ -565,7 +577,7 @@ export function PaymentsSettingsPage({
   return (
     <Screen>
       <BackLink to="/settings" label="Settings" />
-      <PageHeader title="Card payments" />
+      <PageHeader title="Online payments" />
 
       <p className="mb-6 text-[15px] leading-relaxed text-mono-500">
         Let shoppers buy your vouchers by card. You are paid directly by {name},
@@ -589,7 +601,7 @@ export function PaymentsSettingsPage({
         <div data-testid="card-payments-not-in-plan" className="mb-6 flex gap-2 rounded-xl bg-amber-50 p-3 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <p className="text-sm leading-relaxed">
-            Card payments are part of {CARD_PAYMENTS_PLAN_NAME} and above, so shoppers cannot buy your
+            Online payments are part of {CARD_PAYMENTS_PLAN_NAME} and above, so shoppers cannot buy your
             vouchers by card on your current plan. Vouchers you have already sold are not affected.{' '}
             <Link to="/settings/subscription" className="font-medium underline">
               See plans
@@ -617,7 +629,7 @@ export function PaymentsSettingsPage({
       <div className="mb-6 rounded-2xl border border-mono-200 p-4 dark:border-mono-800">
         <p className="text-[17px] font-semibold tracking-[-0.01em]">
           {offering
-            ? 'Taking card payments'
+            ? 'Taking online payments'
             : live && notInPlan
               ? `${name} connected`
               : live
@@ -630,7 +642,7 @@ export function PaymentsSettingsPage({
           {offering
             ? `Paid in ${status?.defaultCurrency?.toUpperCase() ?? 'your account currency'}.`
             : live && notInPlan
-              ? 'Card payments are off on your current plan.'
+              ? 'Online payments are off on your current plan.'
               : live
                 ? 'Waiting for your plan to be checked.'
                 : connected
@@ -653,7 +665,7 @@ export function PaymentsSettingsPage({
       {/* The mismatch that would otherwise be found by a customer's failed
           payment. imani-woo ADR 0005: a coupon cannot split across currencies,
           so a session priced in one and a coupon issued in another cannot both
-          be right. Card payments stay off until they agree.
+          be right. Online payments stay off until they agree.
 
           Amber and this exact shape because TerminalsPage says a consequence
           the same way — two warnings in one app that looked different would
@@ -663,7 +675,7 @@ export function PaymentsSettingsPage({
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <p className="text-sm leading-relaxed">
             Your vouchers are in {merchant.issuanceCurrency.toUpperCase()} but your {name}{' '}
-            account pays in {status?.defaultCurrency?.toUpperCase()}. Card payments stay off
+            account pays in {status?.defaultCurrency?.toUpperCase()}. Online payments stay off
             until these match. Change your voucher currency in Your business, or use a{' '}
             {name} account in {merchant.issuanceCurrency.toUpperCase()}.
           </p>
@@ -790,28 +802,23 @@ export function PaymentsSettingsPage({
           </fieldset>
         )}
 
-        {/* Stripe: two routes (monthly payments spec, "Connect: two routes"). The stall's own
-            account first, unless the deployment has not configured OAuth. */}
-        {!connected && !notInPlan && stripe && !oauthDisabled && (
-          <Button size="lg" disabled={busy} onClick={startOAuth}>
-            <CreditCard className="mr-2 h-5 w-5" aria-hidden /> I already have a Stripe account
-          </Button>
+        {/* One route: the stall's own Stripe account. Stripe's page lets someone without one create
+            it there, so "Create a Stripe account" (an account Imani creates) is no longer offered.
+            Stalls that already have one keep it: Finish setting up below still serves them. */}
+        {!connected && !notInPlan && stripe && (
+          <>
+            <Button size="lg" disabled={busy} onClick={() => void startOAuth()} aria-describedby="stripe-connect-hint">
+              <ProcessorLogo processor="stripe" className="mr-2 h-5 w-5" /> Connect to Stripe
+            </Button>
+            <p id="stripe-connect-hint" className="text-sm text-mono-500">
+              No Stripe account? You can create one on the next screen.
+            </p>
+          </>
         )}
 
-        {!connected && !notInPlan && (
-          <Button
-            size="lg"
-            variant={stripe && !oauthDisabled ? 'outline' : undefined}
-            disabled={busy}
-            onClick={() => act(processor === 'paypal' ? connectPaypal : connectStripe, true)}
-          >
-            {stripe && !oauthDisabled ? (
-              'Create a Stripe account'
-            ) : (
-              <>
-                <CreditCard className="mr-2 h-5 w-5" aria-hidden /> Connect {name}
-              </>
-            )}
+        {!connected && !notInPlan && !stripe && (
+          <Button size="lg" disabled={busy} onClick={() => act(connectPaypal, true)}>
+            <ProcessorLogo processor="paypal" className="mr-2 h-5 w-5" /> Connect to {name}
           </Button>
         )}
 
@@ -853,7 +860,7 @@ export function PaymentsSettingsPage({
             aria-describedby={plansRunning ? 'stop-blocked-reason' : undefined}
             onClick={() => setConfirming(true)}
           >
-            Stop taking card payments
+            Stop taking online payments
           </Button>
         )}
         {connected && plansRunning && (
@@ -877,7 +884,7 @@ export function PaymentsSettingsPage({
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <p className="text-sm leading-relaxed">
               Shoppers will stop seeing a Buy button straight away. Vouchers you
-              have already sold are not affected. Imani stops offering card payments for you.
+              have already sold are not affected. Imani stops offering online payments for you.
               {stripe && (
                 <>
                   {' '}If you want to connect a different Stripe account, stop first, then connect again.
@@ -967,7 +974,7 @@ function LockedCardPayments({ busy, name, onCheckAgain }: { busy: boolean; name:
         Shoppers buy your vouchers by card and you are paid directly by {name}, into your own account.
       </p>
       <p className="mt-3 text-sm leading-relaxed text-mono-500">
-        Card payments are part of {CARD_PAYMENTS_PLAN_NAME} and above. Upgrade to connect {name}.
+        Online payments are part of {CARD_PAYMENTS_PLAN_NAME} and above. Upgrade to connect {name}.
       </p>
       <Link to="/settings/subscription" className="mt-6 block w-full">
         <Button className="w-full">See plans</Button>
