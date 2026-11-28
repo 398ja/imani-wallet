@@ -24,6 +24,7 @@ import { toMerchantPass, EMPTY_BRANDING, type MerchantBranding } from '../lib/pa
 import { useBranding } from '../hooks/useBranding'
 import { fetchMerchantRecord, type MerchantProfile } from '../lib/merchant'
 import { LocationMap } from '../components/LocationMap'
+import { StallBadges } from '../components/StallBadges'
 import { CouponCodeAction, MerchantActions } from '../components/MerchantActions'
 import { StallMonthlyLine } from '../components/MonthlyPaymentNotices'
 import { checkoutCodesEnabled } from '../lib/checkoutCodePorts'
@@ -200,6 +201,11 @@ export function MerchantPage({ viewerPubkey }: { viewerPubkey?: string }) {
           description={record?.storeDescription}
         />
       )}
+
+      {/* What the stall offers, at a glance, for a customer and a stranger alike. */}
+      <div className="-mt-2 mb-6">
+        <StallBadges pubkey={pubkey} record={record} nip05={branding.nip05} />
+      </div>
 
       <div className="mb-6 grid gap-3">
         {/* Buy and Pay side by side, always drawn, disabled with a reason
