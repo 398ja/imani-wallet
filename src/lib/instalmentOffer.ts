@@ -29,7 +29,7 @@ export function reconcileInstalmentOffer(
     merchant.salesClosed === true
       ? 'sales are closed'
       : merchant.acceptsCards !== true
-        ? 'card payments are off'
+        ? 'online payments are off'
         : !status.instalmentsEligible
           ? 'your Stripe account setup doesn’t allow them'
           : null

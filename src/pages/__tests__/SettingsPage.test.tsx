@@ -88,8 +88,8 @@ describe('the Online shop row', () => {
   })
 })
 
-describe('the Card payments row', () => {
-  const cardRow = () => screen.getByRole('link', { name: /Card payments/ })
+describe('the Online payments row', () => {
+  const cardRow = () => screen.getByRole('link', { name: /Online payments/ })
 
   it('is locked on Starter and names the plan that unlocks it', async () => {
     // Arrange / Act
@@ -107,7 +107,9 @@ describe('the Card payments row', () => {
 
     // Assert
     await waitFor(() => expect(row().textContent).toMatch(/Available on Pro/))
-    expect(cardRow().textContent).toMatch(/Take card payments/)
+    // Named for what it is, cards and PayPal alike, not the old "Card payments".
+    expect(cardRow().textContent).toMatch(/Take online payments for your vouchers/)
+    expect(screen.queryByRole('link', { name: /Card payments/ })).toBeNull()
     expect(cardRow().querySelector('[data-testid="setting-locked"]')).toBeNull()
   })
 })

@@ -105,7 +105,7 @@ describe('PaymentsSettingsPage monthly payments', () => {
     expect(hint?.textContent).toBe('No Stripe account? You can create one on the next screen.')
     cleanup()
     open(liveStatus())
-    await screen.findByText('Taking card payments')
+    await screen.findByText('Taking online payments')
     expect(screen.queryByRole('button', { name: /Connect to Stripe/ })).toBeNull()
   })
 
@@ -153,7 +153,7 @@ describe('PaymentsSettingsPage monthly payments', () => {
 
   it('disables Stop while plans run, with the reason described', async () => {
     open(liveStatus({ activePlans: true }))
-    const stop = (await screen.findByRole('button', { name: 'Stop taking card payments' })) as HTMLButtonElement
+    const stop = (await screen.findByRole('button', { name: 'Stop taking online payments' })) as HTMLButtonElement
     expect(stop.disabled).toBe(true)
     const reason = document.getElementById(stop.getAttribute('aria-describedby') ?? '')
     expect(reason?.textContent).toContain('You have monthly payments running.')

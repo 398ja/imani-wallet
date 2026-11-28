@@ -252,7 +252,7 @@ export function PaymentsSettingsPage({
         change.kind === 'republish'
           ? next.acceptsCards === true
             ? 'Shoppers can now buy your vouchers by card.'
-            : `Card payments are off: ${change.reason}.`
+            : `Online payments are off: ${change.reason}.`
           : `${paymentsTitle(intervalsRef.current)} are off: ${monthly.kind === 'republish' ? monthly.reason : ''}.`,
       )
     },
@@ -556,7 +556,7 @@ export function PaymentsSettingsPage({
     return (
       <Screen>
         <BackLink to="/settings" label="Settings" />
-        <PageHeader title="Card payments" />
+        <PageHeader title="Online payments" />
         {/* Kept on the locked screen: a Starter stall that just disconnected lands here, and must
             still be told whether its withdrawal reached the relays. */}
         {error && (
@@ -577,7 +577,7 @@ export function PaymentsSettingsPage({
   return (
     <Screen>
       <BackLink to="/settings" label="Settings" />
-      <PageHeader title="Card payments" />
+      <PageHeader title="Online payments" />
 
       <p className="mb-6 text-[15px] leading-relaxed text-mono-500">
         Let shoppers buy your vouchers by card. You are paid directly by {name},
@@ -601,7 +601,7 @@ export function PaymentsSettingsPage({
         <div data-testid="card-payments-not-in-plan" className="mb-6 flex gap-2 rounded-xl bg-amber-50 p-3 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <p className="text-sm leading-relaxed">
-            Card payments are part of {CARD_PAYMENTS_PLAN_NAME} and above, so shoppers cannot buy your
+            Online payments are part of {CARD_PAYMENTS_PLAN_NAME} and above, so shoppers cannot buy your
             vouchers by card on your current plan. Vouchers you have already sold are not affected.{' '}
             <Link to="/settings/subscription" className="font-medium underline">
               See plans
@@ -629,7 +629,7 @@ export function PaymentsSettingsPage({
       <div className="mb-6 rounded-2xl border border-mono-200 p-4 dark:border-mono-800">
         <p className="text-[17px] font-semibold tracking-[-0.01em]">
           {offering
-            ? 'Taking card payments'
+            ? 'Taking online payments'
             : live && notInPlan
               ? `${name} connected`
               : live
@@ -642,7 +642,7 @@ export function PaymentsSettingsPage({
           {offering
             ? `Paid in ${status?.defaultCurrency?.toUpperCase() ?? 'your account currency'}.`
             : live && notInPlan
-              ? 'Card payments are off on your current plan.'
+              ? 'Online payments are off on your current plan.'
               : live
                 ? 'Waiting for your plan to be checked.'
                 : connected
@@ -665,7 +665,7 @@ export function PaymentsSettingsPage({
       {/* The mismatch that would otherwise be found by a customer's failed
           payment. imani-woo ADR 0005: a coupon cannot split across currencies,
           so a session priced in one and a coupon issued in another cannot both
-          be right. Card payments stay off until they agree.
+          be right. Online payments stay off until they agree.
 
           Amber and this exact shape because TerminalsPage says a consequence
           the same way — two warnings in one app that looked different would
@@ -675,7 +675,7 @@ export function PaymentsSettingsPage({
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <p className="text-sm leading-relaxed">
             Your vouchers are in {merchant.issuanceCurrency.toUpperCase()} but your {name}{' '}
-            account pays in {status?.defaultCurrency?.toUpperCase()}. Card payments stay off
+            account pays in {status?.defaultCurrency?.toUpperCase()}. Online payments stay off
             until these match. Change your voucher currency in Your business, or use a{' '}
             {name} account in {merchant.issuanceCurrency.toUpperCase()}.
           </p>
@@ -860,7 +860,7 @@ export function PaymentsSettingsPage({
             aria-describedby={plansRunning ? 'stop-blocked-reason' : undefined}
             onClick={() => setConfirming(true)}
           >
-            Stop taking card payments
+            Stop taking online payments
           </Button>
         )}
         {connected && plansRunning && (
@@ -884,7 +884,7 @@ export function PaymentsSettingsPage({
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <p className="text-sm leading-relaxed">
               Shoppers will stop seeing a Buy button straight away. Vouchers you
-              have already sold are not affected. Imani stops offering card payments for you.
+              have already sold are not affected. Imani stops offering online payments for you.
               {stripe && (
                 <>
                   {' '}If you want to connect a different Stripe account, stop first, then connect again.
@@ -974,7 +974,7 @@ function LockedCardPayments({ busy, name, onCheckAgain }: { busy: boolean; name:
         Shoppers buy your vouchers by card and you are paid directly by {name}, into your own account.
       </p>
       <p className="mt-3 text-sm leading-relaxed text-mono-500">
-        Card payments are part of {CARD_PAYMENTS_PLAN_NAME} and above. Upgrade to connect {name}.
+        Online payments are part of {CARD_PAYMENTS_PLAN_NAME} and above. Upgrade to connect {name}.
       </p>
       <Link to="/settings/subscription" className="mt-6 block w-full">
         <Button className="w-full">See plans</Button>

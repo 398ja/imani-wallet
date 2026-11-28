@@ -219,7 +219,7 @@ async function rawCall(path: string, init: RequestInit): Promise<RawResult> {
       if (response.status === 401) {
         return {
           kind: 'refused',
-          reason: 'Your session has expired. Sign in again to manage card payments.',
+          reason: 'Your session has expired. Sign in again to manage online payments.',
         }
       }
       const { reason, code } = await refusalReason(response)
@@ -460,10 +460,10 @@ export function stripeUrlRejection(value: unknown): string | null {
 
 /** The next step a refusal offers, said as part of the sentence. */
 const OFFER_WORDS: Record<string, string> = {
-  stop: 'To use a different one, choose Stop taking card payments first.',
+  stop: 'To use a different one, choose Stop taking online payments first.',
   'choose-another': 'Choose another Stripe account.',
   'learn-how': 'Customers can stop theirs from Monthly payments in their wallet, or you can cancel them in Stripe.',
-  upgrade: 'Upgrade your plan in Settings to take card payments.',
+  upgrade: 'Upgrade your plan in Settings to take online payments.',
   'try-again': 'Try again in a moment.',
 }
 

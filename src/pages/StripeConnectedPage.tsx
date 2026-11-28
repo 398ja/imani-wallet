@@ -101,7 +101,7 @@ export function StripeConnectedPage() {
 
   return (
     <Screen>
-      <PageHeader title="Card payments" />
+      <PageHeader title="Online payments" />
       {view.kind === 'denied' ? (
         <p className="mb-6 text-[15px] leading-relaxed text-mono-500">Nothing was connected.</p>
       ) : (
@@ -114,7 +114,7 @@ export function StripeConnectedPage() {
           {view.kind === 'denied' ? 'Connect again' : 'Start again'}
         </Button>
         <Button size="lg" variant="outline" onClick={() => navigate('/settings/payments')}>
-          Back to Card payments
+          Back to Online payments
         </Button>
       </div>
     </Screen>

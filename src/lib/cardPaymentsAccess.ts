@@ -41,5 +41,5 @@ function isGraceReason(reason: string): boolean {
 /** The lowest plan that includes card payments, as it is sold. The tier is `basic` in the catalog. */
 export const CARD_PAYMENTS_PLAN_NAME = 'Essentials'
 
-/** Why the offer was withdrawn, finishing "Card payments are off: …". */
-export const CARD_PAYMENTS_NOT_IN_PLAN_REASON = `card payments are part of ${CARD_PAYMENTS_PLAN_NAME} and above`
+/** Why the offer was withdrawn, finishing "Online payments are off: …". */
+export const CARD_PAYMENTS_NOT_IN_PLAN_REASON = `online payments are part of ${CARD_PAYMENTS_PLAN_NAME} and above`

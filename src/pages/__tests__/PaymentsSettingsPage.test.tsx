@@ -110,7 +110,7 @@ describe('Card payments through Stripe or PayPal', () => {
     expect(onSaved.mock.calls[0][0]).toMatchObject({ acceptsCards: true, cardProcessor: 'paypal' })
     await waitFor(() => expect(published.events).toHaveLength(1))
     expect(JSON.parse((published.events[0] as { content: string }).content)).toMatchObject({ acceptsCards: true, cardProcessor: 'paypal' })
-    expect(screen.getByText('Taking card payments')).toBeTruthy()
+    expect(screen.getByText('Taking online payments')).toBeTruthy()
     expect(screen.queryByTestId('card-processor-choice')).toBeNull()
   })
 
@@ -127,7 +127,7 @@ describe('Card payments through Stripe or PayPal', () => {
     // withdraw its offer: the flag decides who may choose PayPal, not who is already on it.
     paypal.status = livePaypal
     const onSaved = renderPage(essentials, { acceptsCards: true, cardProcessor: 'paypal' }, false)
-    await waitFor(() => expect(screen.getByText('Taking card payments')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Taking online payments')).toBeTruthy())
     expect(onSaved).not.toHaveBeenCalled()
     expect(screen.getByText(/paid directly by PayPal/)).toBeTruthy()
     expect(screen.queryByTestId('card-processor-choice')).toBeNull()
@@ -167,7 +167,7 @@ describe('Card payments by plan', () => {
     await waitFor(() => expect(published.events).toHaveLength(1))
     expect(screen.getByTestId('card-payments-not-in-plan')).toBeTruthy()
     expect(screen.queryByTestId('card-sales')).toBeNull()
-    expect(screen.getByRole('button', { name: /Stop taking card payments/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Stop taking online payments/ })).toBeTruthy()
   })
 
   it('starts the offer on Essentials once Stripe can charge', async () => {
@@ -191,12 +191,12 @@ describe('Card payments by plan', () => {
     const onSaved = renderPage(() => Promise.reject(new Error('offline')), { acceptsCards: true })
 
     // Assert
-    await waitFor(() => expect(screen.getByText('Taking card payments')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Taking online payments')).toBeTruthy())
     expect(onSaved).not.toHaveBeenCalled()
     expect(screen.queryByTestId('card-payments-not-in-plan')).toBeNull()
   })
 
-  it('says Card payments are off, not Paid in GBP, for a Starter stall live on Stripe', async () => {
+  it('says Online payments are off, not Paid in GBP, for a Starter stall live on Stripe', async () => {
     // Arrange
     stripe.status = liveStripe
 
@@ -205,7 +205,7 @@ describe('Card payments by plan', () => {
 
     // Assert
     await waitFor(() => expect(screen.getByText('Stripe connected')).toBeTruthy())
-    expect(screen.getByText('Card payments are off on your current plan.')).toBeTruthy()
+    expect(screen.getByText('Online payments are off on your current plan.')).toBeTruthy()
     expect(screen.queryByText(/Paid in GBP/)).toBeNull()
   })
 })
@@ -222,7 +222,7 @@ describe('Card payments review regressions', () => {
     const onSaved = renderPage(outage, { acceptsCards: true })
 
     // Assert
-    await waitFor(() => expect(screen.getByText('Taking card payments')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Taking online payments')).toBeTruthy())
     expect(onSaved).not.toHaveBeenCalled()
     expect(published.events).toHaveLength(0)
     expect(screen.queryByTestId('card-payments-not-in-plan')).toBeNull()
@@ -235,12 +235,12 @@ describe('Card payments review regressions', () => {
     published.ok = 0
     let plan: () => Promise<LicenceStatus> = outage
     renderPage(() => plan(), { acceptsCards: true })
-    await waitFor(() => expect(screen.getByRole('button', { name: /Stop taking card payments/ })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('button', { name: /Stop taking online payments/ })).toBeTruthy())
     plan = starter
     stripe.status = { kind: 'ok', status: { status: 'not_connected', chargesEnabled: false, requirementsDue: [] } }
 
     // Act
-    fireEvent.click(screen.getByRole('button', { name: /Stop taking card payments/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Stop taking online payments/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Stop$/ }))
 
     // Assert
@@ -270,7 +270,7 @@ describe('Card payments review regressions', () => {
 
     // Assert
     await waitFor(() => expect(screen.getByTestId('card-payments-plan-unchecked')).toBeTruthy())
-    expect(screen.queryByText('Taking card payments')).toBeNull()
+    expect(screen.queryByText('Taking online payments')).toBeNull()
     expect(screen.queryByTestId('card-sales')).toBeNull()
     expect(onSaved).not.toHaveBeenCalled()
   })
@@ -314,7 +314,7 @@ describe('Card payments review regressions', () => {
     // Arrange
     stripe.connect = {
       kind: 'refused',
-      reason: 'Card payments are part of Essentials and above. Upgrade your plan to connect Stripe. Nothing was changed.',
+      reason: 'Online payments are part of Essentials and above. Upgrade your plan to connect Stripe. Nothing was changed.',
     }
     renderPage(outage)
     await waitFor(() => expect(screen.getByRole('button', { name: /Connect to Stripe/ })).toBeTruthy())
