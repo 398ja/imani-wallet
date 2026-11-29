@@ -196,6 +196,29 @@ describe('outstandingLiability', () => {
   })
 
   it('never goes negative', () => {
+    expect(owed([issued({ id: '1' }), returned({ id: '2', amount: 900 })])).toBe(0)
+  })
+
+  it('matches claims per voucher: an expired voucher\u2019s claims do not eat a live one', () => {
+    const rows = [
+      issued({ id: 'old', voucherId: 'v-old', amount: 1000, expiresAt: NOW - DAY }),
+      returned({ id: 'c1', voucherId: 'v-old', amount: 1000 }),
+      issued({ id: 'live', voucherId: 'v-live', amount: 700, expiresAt: NOW + DAY }),
+      returned({ id: 'c2', voucherId: 'v-live', amount: 555 }),
+    ]
+    expect(owed(rows)).toBe(145)
+  })
+
+  it('an over-claimed voucher owes zero, not a credit against others', () => {
+    const rows = [
+      issued({ id: 'a', voucherId: 'va' }),
+      returned({ id: 'c', voucherId: 'va', amount: 900 }),
+      issued({ id: 'b', voucherId: 'vb' }),
+    ]
+    expect(owed(rows)).toBe(500)
+  })
+
+  it('legacy floor', () => {
     // Aggregate matching: a coupon part-spent and then expired subtracts from a
     // total it has already left. The floor is what keeps that from reading as
     // the customers owing the merchant.
