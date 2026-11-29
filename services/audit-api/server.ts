@@ -54,6 +54,7 @@ import {
   type RejectedAttestation,
 } from '../../src/lib/audit'
 import { createExpiringMap } from '../wallet-api/expiringMap.js'
+import { auditLedger, createReplacingCache, parsePeriod, type LedgerAudit } from './ledgerAudit'
 import { metrics, renderMetrics } from './metrics'
 
 /**
@@ -171,6 +172,17 @@ const FETCH_LIMIT = Number(process.env.AUDIT_FETCH_LIMIT ?? 5000)
  */
 const DISCLOSURE_LIMIT = Number(process.env.AUDIT_DISCLOSURE_LIMIT ?? 500)
 /**
+ * One ledger's read, for `/api/v1/audit/ledger/{id}`.
+ *
+ * Paged by author rather than cut from the shared snapshot, so another stall's
+ * volume cannot truncate this one's audit. The cap bounds the work one request
+ * can cause on a public endpoint, and the answer says when it was reached.
+ */
+const LEDGER_PAGE = Number(process.env.AUDIT_LEDGER_PAGE ?? FETCH_LIMIT)
+const LEDGER_LIMIT = Number(process.env.AUDIT_LEDGER_LIMIT ?? 20_000)
+/** Nullifiers per `#n` query when looking for other ledgers' claims. */
+const CROSS_CHECK_BATCH = Number(process.env.AUDIT_CROSS_CHECK_BATCH ?? 500)
+/**
  * Most redemptions ONE OPENING disclosure may cover.
  *
  * An order of magnitude below `DISCLOSURE_LIMIT`, because opening a commitment
@@ -210,6 +222,92 @@ interface Snapshot {
 
 let cached: Snapshot | undefined
 let inFlight: Promise<Snapshot> | undefined
+
+interface LedgerEntry {
+  audit: LedgerAudit
+  fetchedAt: number
+}
+
+/**
+ * Per-ledger reads, cached for `CACHE_MS` and collapsed while in flight, for the
+ * same reasons as the shared snapshot. Kept for an hour so a relay outage can
+ * still be answered with the last good read, marked stale. Bounded in count so
+ * a caller cycling through keys cannot grow the process.
+ *
+ * Not `createExpiringMap`: that map is replay protection and refuses to
+ * overwrite a live key, so a refreshed read would never replace the first one
+ * and every later outage would be answered with an hour-old audit.
+ */
+const ledgerCache = createReplacingCache<LedgerEntry>(60 * 60 * 1000, 1_000)
+const ledgerInFlight = new Map<string, Promise<LedgerEntry>>()
+/**
+ * Uncached ledger reads allowed at once. Each one can be thousands of relay
+ * events and signature checks, and distinct keys miss the cache, so without a
+ * bound a caller cycling keys turns the per-address rate limit into a queue of
+ * multi-second reads.
+ */
+const LEDGER_CONCURRENCY = Number(process.env.AUDIT_LEDGER_CONCURRENCY ?? 2)
+
+export class LedgerBusyError extends Error {}
+
+async function ledgerRead(
+  key: string,
+  period: { since?: number; until?: number },
+): Promise<LedgerEntry & { stale: boolean }> {
+  const cacheKey = `${key}:${period.since ?? ''}:${period.until ?? ''}`
+  const now = Date.now()
+  const hit = ledgerCache.get(cacheKey, now)
+  if (hit && now - hit.fetchedAt < CACHE_MS) {
+    metrics.cacheHits++
+    return { ...hit, stale: false }
+  }
+  const pending = ledgerInFlight.get(cacheKey)
+  if (pending) return { ...(await pending), stale: false }
+  if (ledgerInFlight.size >= LEDGER_CONCURRENCY) {
+    if (hit) return { ...hit, stale: true }
+    throw new LedgerBusyError('ledger reads at capacity')
+  }
+
+  metrics.cacheMisses++
+  const read = (async () => {
+    const pool = new SimplePool()
+    const started = Date.now()
+    try {
+      const audit = await auditLedger((filter) => pool.querySync([RELAY_URL], filter), key, {
+        pageSize: LEDGER_PAGE,
+        ledgerLimit: LEDGER_LIMIT,
+        crossCheckBatch: CROSS_CHECK_BATCH,
+        ...period,
+      })
+      metrics.relayQueries += audit.coverage.pages
+      metrics.relayQuerySeconds += (Date.now() - started) / 1000
+      metrics.lastFetchOk = 1
+      const entry = { audit, fetchedAt: Date.now() }
+      ledgerCache.set(cacheKey, entry, entry.fetchedAt)
+      return entry
+    } catch (error) {
+      metrics.relayErrors++
+      metrics.lastFetchOk = 0
+      throw error
+    } finally {
+      pool.close([RELAY_URL])
+      ledgerInFlight.delete(cacheKey)
+    }
+  })()
+  ledgerInFlight.set(cacheKey, read)
+
+  try {
+    return { ...(await read), stale: false }
+  } catch (error) {
+    // Stale beats a 503 for the reason the shared snapshot gives, and the
+    // answer says it is stale so nobody mistakes it for a fresh read.
+    if (hit) {
+      console.error('[audit-api] ledger read failed, serving stale', error)
+      return { ...hit, stale: true }
+    }
+    throw error
+  }
+}
 
 /**
  * Fetch and audit the whole stream, at most once per `CACHE_MS`.
@@ -432,25 +530,30 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
   const ledgerMatch = path.match(/^\/api\/v1\/audit\/ledger\/([^/]+)$/)
   if (ledgerMatch) {
-    const key = ledgerMatch[1]
-    if (!HEX64.test(key)) return json(res, 400, { error: 'ledger id must be 64 hex characters' })
-    const { accepted } = await snapshot()
+    if (!HEX64.test(ledgerMatch[1])) {
+      return json(res, 400, { error: 'ledger id must be 64 hex characters' })
+    }
+    // Lowercased: event pubkeys are lowercase hex, so an uppercase id would
+    // otherwise match nothing and report an empty ledger.
+    const key = ledgerMatch[1].toLowerCase()
+    const period = parsePeriod(url.searchParams, Math.floor(Date.now() / 1000))
+    if ('error' in period) return json(res, 400, { error: period.error })
+    const read = await ledgerRead(key, period).catch((error: unknown) => {
+      if (error instanceof LedgerBusyError) return undefined
+      throw error
+    })
+    if (!read) {
+      res.setHeader('retry-after', '5')
+      return json(res, 503, { error: 'busy', detail: 'too many ledger reads in progress, retry shortly' })
+    }
+    const { audit, fetchedAt, stale } = read
     // Always 200, even for a key with no records. A stall that has redeemed
     // nothing and a stall that does not exist are indistinguishable on a
     // pseudonymous stream by construction, and a 404 would invent a distinction
     // the data cannot support.
     return json(res, 200, {
-      ...summarise(accepted, key),
-      attestations: accepted
-        .filter((a) => a.ledgerPubkey === key)
-        .sort((a, b) => b.at - a.at)
-        .map(({ nullifier, commitment, unit, eventId, at }) => ({
-          nullifier,
-          commitment,
-          unit,
-          eventId,
-          at,
-        })),
+      ...audit,
+      coverage: { ...audit.coverage, fetchedAt, stale },
     })
   }
 
