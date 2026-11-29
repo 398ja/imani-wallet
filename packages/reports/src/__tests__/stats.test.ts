@@ -160,6 +160,21 @@ describe('expiringSoon', () => {
     const rows = [issued({ id: '1' }), returned({ id: '2', expiresAt: NOW + DAY })]
     expect(expiringSoon(rows, { now: NOW })).toHaveLength(0)
   })
+
+  it('excludes fully claimed vouchers, keeps part-claimed ones', () => {
+    const soon = NOW + DAY
+    const rows = [
+      issued({ id: 'full', voucherId: 'v1', expiresAt: soon }),
+      returned({ id: 'c1', voucherId: 'v1', amount: 300 }),
+      returned({ id: 'c2', voucherId: 'v1', amount: 200 }),
+      issued({ id: 'part', voucherId: 'v2', expiresAt: soon }),
+      returned({ id: 'c3', voucherId: 'v2', amount: 499 }),
+      // A claim in another currency does not settle a EUR voucher.
+      issued({ id: 'other', voucherId: 'v3', expiresAt: soon }),
+      returned({ id: 'c4', voucherId: 'v3', amount: 500, unit: 'XAF', decimals: 0 }),
+    ]
+    expect(expiringSoon(rows, { now: NOW }).map((t) => t.id)).toEqual(['part', 'other'])
+  })
 })
 
 describe('outstandingLiability', () => {

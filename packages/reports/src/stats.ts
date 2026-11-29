@@ -201,19 +201,40 @@ export function outstandingLiability(
  *
  * Already-expired coupons are excluded. Nothing can be done about them, and
  * mixing them in would bury the ones that can still be spent.
+ *
+ * So are fully claimed ones: once every unit has come back there is nothing left
+ * for the expiry to take, and the date is irrelevant. Claims are matched to the
+ * issuance by voucher id, direction, unit and decimals, the same rule as the
+ * app's `issuedVoucher.isClaim`. A part-claimed voucher stays listed, because the
+ * remainder still lapses.
  */
 export function expiringSoon(
   transactions: WalletTransaction[],
   { now, withinDays = 7 }: { now: number; withinDays?: number },
 ): WalletTransaction[] {
   const deadline = now + withinDays * DAY_MS
+  const norm = (u: string | undefined) => u?.trim().toUpperCase() ?? ''
+  const claimedMinor = (issuance: WalletTransaction) =>
+    transactions
+      .filter(
+        (tx) =>
+          tx.direction === 'in' &&
+          tx.voucherId === issuance.voucherId &&
+          norm(tx.unit) !== '' &&
+          norm(tx.unit) === norm(issuance.unit) &&
+          tx.decimals === issuance.decimals,
+      )
+      .reduce((total, tx) => total + (Number.isFinite(tx.amount) ? tx.amount : 0), 0)
+  const fullyClaimed = (tx: WalletTransaction) =>
+    !!tx.voucherId && claimedMinor(tx) >= tx.amount
   return transactions
     .filter(
       (tx) =>
         tx.type === 'issued' &&
         tx.expiresAt !== undefined &&
         tx.expiresAt > now &&
-        tx.expiresAt <= deadline,
+        tx.expiresAt <= deadline &&
+        !fullyClaimed(tx),
     )
     .sort((a, b) => (a.expiresAt ?? 0) - (b.expiresAt ?? 0))
 }
