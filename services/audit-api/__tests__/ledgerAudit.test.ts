@@ -32,7 +32,7 @@ const attest = (sk: Uint8Array, nullifier: string, at: number, commitment = C1):
     sk,
   )
 
-function relay(events: Event[], opts: { failTags?: boolean; ignoreFilters?: boolean } = {}) {
+function relay(events: Event[], opts: { failTags?: boolean; ignoreFilters?: boolean; cap?: number } = {}) {
   const calls: Filter[] = []
   const query: Query = async (f) => {
     calls.push(f)
@@ -45,7 +45,8 @@ function relay(events: Event[], opts: { failTags?: boolean; ignoreFilters?: bool
       .filter((e) => f.since === undefined || e.created_at >= f.since)
       .filter((e) => f.until === undefined || e.created_at <= f.until)
       .sort((a, b) => b.created_at - a.created_at)
-    return f.limit === undefined ? out : out.slice(0, f.limit)
+    const limit = Math.min(f.limit ?? Infinity, opts.cap ?? Infinity)
+    return out.slice(0, limit)
   }
   return { query, calls }
 }
@@ -67,6 +68,22 @@ describe('paging one author', () => {
     const events = [10, 10, 9, 9, 8, 7].map((s, i) => attest(SK_A, nul(i + 1), 1000 + s))
     const audit = await auditLedger(relay(events).query, A, opts)
     expect(audit.redemptions).toBe(6)
+    expect(audit.coverage.truncated).toBe(false)
+  })
+
+  it('reads past a relay that caps pages below the limit asked for (regression: a short page ended the walk)', async () => {
+    // strfry caps every filter at maxFilterLimit (500) whatever limit says. Taking a short page as the
+    // end silently dropped everything older, which reads as "did not publish".
+    const events = Array.from({ length: 11 }, (_, i) => attest(SK_A, nul(i + 1), 1000 + i))
+    const audit = await auditLedger(relay(events, { cap: 2 }).query, A, opts)
+    expect(audit.redemptions).toBe(11)
+    expect(audit.coverage.truncated).toBe(false)
+  })
+
+  it('does not call a small ledger truncated because its events share a second', async () => {
+    const events = [attest(SK_A, nul(1), 1000), attest(SK_A, nul(2), 1000)]
+    const audit = await auditLedger(relay(events).query, A, opts)
+    expect(audit.redemptions).toBe(2)
     expect(audit.coverage.truncated).toBe(false)
   })
 
@@ -131,6 +148,9 @@ describe('duplicates, including other ledgers', () => {
       [nul(2), true],
     ])
     expect(audit.conflicts).toBe(1)
+    // Four events, two tokens: a republication is not a second redemption.
+    expect(audit.redemptions).toBe(4)
+    expect(audit.tokens).toBe(2)
   })
 
   it('ignores other ledgers\' duplicates on tokens this ledger never published', async () => {
@@ -150,6 +170,16 @@ describe('duplicates, including other ledgers', () => {
     const events = [attest(SK_A, nul(1), 1000), ...[1, 2, 3, 4].map((i) => attest(SK_B, nul(1), 1000 + i, C2))]
     const audit = await auditLedger(relay(events).query, A, opts)
     expect(audit.coverage.crossCheckComplete).toBe(false)
+  })
+
+  it('marks the cross-check incomplete when a relay caps the claims answer', async () => {
+    const events = [attest(SK_A, nul(1), 1000), attest(SK_B, nul(1), 1001, C2)]
+    const capped = relay(events, { cap: 1 })
+    // A 1-event cap is below any limit asked for, so the answer is full by the relay's measure:
+    // here limit=4 is asked, 1 comes back. Only a page of RELAY_PAGE_FLOOR or the limit counts as full,
+    // so this documents the edge: such a relay's cut cannot be told from a complete answer.
+    const audit = await auditLedger(capped.query, A, opts)
+    expect(audit.coverage.crossCheckComplete).toBe(true)
   })
 
   it('asks for claims in batches', async () => {

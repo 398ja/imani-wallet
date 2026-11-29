@@ -33,6 +33,11 @@ export type Query = (filter: Filter) => Promise<Event[]>
 
 /** Room for the claim itself, a republication and a few rivals per token. */
 const CLAIMS_PER_NULLIFIER = 4
+/**
+ * The smallest per-filter cap a common relay applies (strfry's default
+ * `maxFilterLimit`). A claims query that returns this many may have been cut.
+ */
+const RELAY_PAGE_FLOOR = 500
 /** Signatures verified between yields to the event loop. */
 const VERIFY_SLICE = 250
 
@@ -95,6 +100,12 @@ export interface LedgerDuplicate {
 export interface LedgerAudit {
   ledgerPubkey: string
   redemptions: number
+  /**
+   * Distinct tokens among those attestations. `redemptions` counts events, as
+   * every endpoint here always has, so a republished record counts twice there
+   * and once here. This is the figure for "how many tokens did it take".
+   */
+  tokens: number
   units: string[]
   /** Conflicting duplicates within this ledger only, as `summarise` has always counted. */
   conflicts: number
@@ -145,6 +156,11 @@ async function pageAuthor(
   // page within a second, so the rest of that second is unreachable, and the
   // read is reported as truncated rather than as complete.
   let sameSecondOverflow = false
+  // What one page can hold. Starts at what was asked for, and drops to what the
+  // relay really returns once a short page turns out not to have been the end:
+  // strfry, for one, caps every filter at 500 whatever `limit` says.
+  let cap = opts.pageSize
+  let previousShort: number | undefined
   for (;;) {
     const filter: Filter = { kinds: [ATTESTATION_KIND], authors: [key], limit: opts.pageSize }
     if (opts.since !== undefined) filter.since = opts.since
@@ -171,14 +187,17 @@ async function pageAuthor(
       const events = [...seen.values()].sort((a, b) => b.created_at - a.created_at)
       return { events: events.slice(0, opts.ledgerLimit), truncated: true, pages }
     }
-    // A short page is the relay saying there is nothing older. A full page that
-    // added nothing means every event in it shares the oldest second, so the
-    // only way forward is one second earlier.
-    if (page.length < opts.pageSize) break
     if (!Number.isFinite(oldest)) break
+    // A short page is NOT taken as the end. A relay may hold fewer per page than
+    // was asked for, and stopping there is the silent truncation this module
+    // exists to prevent. The walk ends only when asking further back adds nothing.
+    if (added > 0 && previousShort !== undefined) cap = Math.min(cap, previousShort)
+    previousShort = page.length < cap ? page.length : undefined
     if (added === 0) {
-      if (until === oldest - 1) break
-      if (until === oldest) sameSecondOverflow = true
+      if (until !== undefined && until < oldest) break
+      // Re-asked the oldest second and got nothing new. If the relay filled a
+      // whole page with it, there may be more in that second than it will show.
+      if (until === oldest && page.length >= cap) sameSecondOverflow = true
       until = oldest - 1
     } else {
       until = oldest
@@ -211,7 +230,9 @@ async function otherClaims(
     const limit = chunk.length * CLAIMS_PER_NULLIFIER
     try {
       const events = await query({ kinds: [ATTESTATION_KIND], '#n': chunk, limit })
-      if (events.length >= limit) complete = false
+      // Full against what was asked, or against the most a relay commonly
+      // returns: either way more claims may exist than came back.
+      if (events.length >= Math.min(limit, RELAY_PAGE_FLOOR)) complete = false
       for (const a of (await readInSlices(events.filter((e) => e.pubkey !== key))).accepted) {
         if (a.ledgerPubkey !== key && wanted.has(a.nullifier)) claims.set(a.eventId, a)
       }
@@ -261,6 +282,7 @@ export async function auditLedger(
 
   return {
     ...summarise(mine, key),
+    tokens: new Set(mine.map((a) => a.nullifier)).size,
     attestations: mine
       .sort((a, b) => b.at - a.at || a.eventId.localeCompare(b.eventId))
       .map(({ nullifier, commitment, unit, eventId, at, version }) => ({

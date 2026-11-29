@@ -181,7 +181,9 @@ const DISCLOSURE_LIMIT = Number(process.env.AUDIT_DISCLOSURE_LIMIT ?? 500)
 const LEDGER_PAGE = Number(process.env.AUDIT_LEDGER_PAGE ?? FETCH_LIMIT)
 const LEDGER_LIMIT = Number(process.env.AUDIT_LEDGER_LIMIT ?? 20_000)
 /** Nullifiers per `#n` query when looking for other ledgers' claims. */
-const CROSS_CHECK_BATCH = Number(process.env.AUDIT_CROSS_CHECK_BATCH ?? 500)
+// Small enough that a batch's answer (this ledger's own copies included) stays well under a
+// relay's per-filter cap, so a full answer reliably means a cut one.
+const CROSS_CHECK_BATCH = Number(process.env.AUDIT_CROSS_CHECK_BATCH ?? 100)
 /**
  * Most redemptions ONE OPENING disclosure may cover.
  *
