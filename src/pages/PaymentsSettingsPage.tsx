@@ -377,9 +377,9 @@ export function PaymentsSettingsPage({
   }
 
   /**
-   * "Connect to Stripe": off to Stripe's consent page, where a stall with an account logs
-   * in and one without creates it there. The stall then owns a Standard account and pays its own
-   * fees, which is also what monthly payments need, so Imani no longer offers to create one itself.
+   * "Connect to Stripe": off to Stripe's consent page, where the stall logs in to its
+   * own Stripe account. The stall owns a Standard account and pays its own fees, which is also what
+   * monthly payments need. Creating a Stripe account from Imani is discontinued.
    * A deployment without OAuth configured (`OAUTH_DISABLED`) falls back to hosted onboarding in the
    * same tap, so Connect always leads somewhere.
    */
@@ -802,18 +802,13 @@ export function PaymentsSettingsPage({
           </fieldset>
         )}
 
-        {/* One route: the stall's own Stripe account. Stripe's page lets someone without one create
-            it there, so "Create a Stripe account" (an account Imani creates) is no longer offered.
-            Stalls that already have one keep it: Finish setting up below still serves them. */}
+        {/* One route: connect the stall's own existing Stripe account. Creating a Stripe account
+            from Imani is discontinued, so nothing here offers or mentions it. Stalls that already
+            have one keep it: Finish setting up below still serves them. */}
         {!connected && !notInPlan && stripe && (
-          <>
-            <Button size="lg" disabled={busy} onClick={() => void startOAuth()} aria-describedby="stripe-connect-hint">
-              <ProcessorLogo processor="stripe" className="mr-2 h-5 w-5" /> Connect to Stripe
-            </Button>
-            <p id="stripe-connect-hint" className="text-sm text-mono-500">
-              No Stripe account? You can create one on the next screen.
-            </p>
-          </>
+          <Button size="lg" disabled={busy} onClick={() => void startOAuth()}>
+            <ProcessorLogo processor="stripe" className="mr-2 h-5 w-5" /> Connect to Stripe
+          </Button>
         )}
 
         {!connected && !notInPlan && !stripe && (

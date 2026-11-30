@@ -93,16 +93,16 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('PaymentsSettingsPage monthly payments', () => {
-  // One route: the stall's own account. Imani no longer offers to create one (Stripe's page does).
-  it('offers only Connect your Stripe account, with the create-on-Stripe hint, and only when nothing is connected', async () => {
+  // One route: the stall's own account. Creating a Stripe account is discontinued and never offered.
+  it('offers only Connect your Stripe account, with no create-an-account copy, and only when nothing is connected', async () => {
     open(disconnected())
     const connect = await screen.findByRole('button', { name: /Connect to Stripe/ })
     expect(connect.textContent?.trim()).toBe('Connect to Stripe')
     expect(connect.querySelector('[data-testid="logo-stripe"]')?.getAttribute('fill')).toBe('currentColor')
     expect(screen.queryByRole('button', { name: /Create a Stripe account/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /I already have a Stripe account/ })).toBeNull()
-    const hint = document.getElementById(connect.getAttribute('aria-describedby') ?? '')
-    expect(hint?.textContent).toBe('No Stripe account? You can create one on the next screen.')
+    expect(connect.getAttribute('aria-describedby')).toBeNull()
+    expect(screen.queryByText(/No Stripe account\?|create one/i)).toBeNull()
     cleanup()
     open(liveStatus())
     await screen.findByText('Taking online payments')
