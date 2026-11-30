@@ -22,6 +22,7 @@ import { chromium } from '@playwright/test'
 import { nip19 } from 'nostr-tools'
 import { hexToBytes } from '@noble/hashes/utils'
 import { serve } from '../lib/serve'
+import { loginWithKey } from '../lib/login'
 import { capture, countRecords, type Snapshot } from '../lib/snapshot'
 import { FIXTURE_PASSPHRASE } from '../scenarios/coldBoot'
 import { sourceHash } from '../lib/sources'
@@ -295,11 +296,7 @@ async function main() {
     const PASSPHRASE = FIXTURE_PASSPHRASE
     await page.goto(`${site.url}/onboarding`, { waitUntil: 'domcontentloaded' })
 
-    await page.getByRole('button', { name: 'Log in' }).click()
-    await page.getByPlaceholder(/nsec/i).fill(nsec)
-    await page.getByPlaceholder('Choose a passphrase').fill(PASSPHRASE)
-    await page.getByPlaceholder('Confirm passphrase').fill(PASSPHRASE)
-    await page.getByRole('button', { name: 'Add key and unlock' }).click()
+    await loginWithKey(page, nsec, PASSPHRASE)
 
     // Wait until the wallet has actually stored the coupons, RELOADING when it
     // has not.
