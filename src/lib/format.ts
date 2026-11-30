@@ -146,16 +146,21 @@ function resolveDecimals(unit: string | undefined | null, fallback: number): num
   if (!normalised) return fallback
   const alias = nonIsoDecimals(normalised)
   if (alias !== undefined) return alias
+  const known = isoDecimals.get(normalised)
+  if (known !== undefined) return known ?? fallback
   try {
-    return (
-      numberFormat({ style: 'currency', currency: normalised })
-        .resolvedOptions().maximumFractionDigits ?? fallback
-    )
+    const digits = numberFormat({ style: 'currency', currency: normalised }).resolvedOptions().maximumFractionDigits
+    isoDecimals.set(normalised, digits ?? null)
+    return digits ?? fallback
   } catch {
     // Not an ISO code — a merchant's own unit. The fallback is the best answer.
+    isoDecimals.set(normalised, null)
     return fallback
   }
 }
+
+/** What `Intl` says per unit (null: no answer, so the caller's fallback), asked once each. */
+const isoDecimals = new Map<string, number | null>()
 
 /**
  * How many decimals to DISPLAY a stored voucher row with.
