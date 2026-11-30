@@ -993,8 +993,10 @@ function voucherOfSecretOf(secret: string, documents?: VoucherDocuments): Signed
  * travels with (`TokenProof.document`). Null when it is not a voucher or its document is missing.
  */
 export function voucherOfProof(proof: { secret: string; document?: string }): SignedVoucherFields | null {
+  // No document: the reference cannot resolve, so the secret alone answers (and is memoised).
+  if (!proof.document) return voucherOfSecret(proof.secret, undefined)
   const digest = voucherReferenceOf(proof.secret)
-  return voucherOfSecret(proof.secret, digest && proof.document ? { [digest]: proof.document } : undefined)
+  return voucherOfSecret(proof.secret, digest ? { [digest]: proof.document } : undefined)
 }
 
 /**
