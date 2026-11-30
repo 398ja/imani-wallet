@@ -106,6 +106,16 @@ describe('what the merchant is shown about their own stream', () => {
     expect(valueFor('Redemptions published')).toBe('2')
   })
 
+  it('counts a republished redemption once, not once per copy', async () => {
+    // Check now republishes byte-identical copies. Counting events read 68
+    // against the sweep's 57 for one merchant (2026-11-29).
+    const one = attest(LEDGER_SK, 'n1')
+    relayEvents = [one, attest(LEDGER_SK, 'n1'), attest(LEDGER_SK, 'n2')]
+    paint()
+    await waitFor(() => expect(screen.getByText('Redemptions published')).toBeTruthy())
+    expect(valueFor('Redemptions published')).toBe('2')
+  })
+
   it('never counts another stall\'s records as its own', async () => {
     // The pseudonym only works if one query means one stall. Pooling two ledger
     // keys would inflate this merchant's count with someone else's trade.

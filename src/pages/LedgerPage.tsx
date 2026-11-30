@@ -78,6 +78,13 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
    * nobody else's.
    */
   const [ledger, setLedger] = useState<LedgerSummary | null>(null)
+  /**
+   * Distinct redemptions (nullifiers) in the stream. `ledger.redemptions` counts
+   * EVENTS, and every "Check now" that republishes adds a byte-identical copy, so
+   * the event count drifts above the number of redemptions a merchant made. The
+   * same split as the audit API's `redemptions` vs `tokens` (#705).
+   */
+  const [distinct, setDistinct] = useState(0)
   const [conflicts, setConflicts] = useState(0)
   const [refused, setRefused] = useState(0)
   const [reading, setReading] = useState(false)
@@ -91,6 +98,7 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
       const events = await allEvents(key, ATTESTATION_KIND)
       const { accepted, rejected } = readAttestations(events)
       setLedger(summarise(accepted, key))
+      setDistinct(new Set(accepted.filter((a) => a.ledgerPubkey === key).map((a) => a.nullifier)).size)
       // Conflicting only. A byte-identical republication is the sweep working
       // as designed, and showing it as a problem would make a merchant think
       // the button they just pressed broke something.
@@ -256,7 +264,7 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
                 <div className="flex justify-between gap-4">
                   <dt className="text-mono-500">Redemptions published</dt>
                   <dd className="font-medium text-mono-900 dark:text-mono-50">
-                    {ledger.redemptions}
+                    {distinct}
                   </dd>
                 </div>
                 {ledger.units.length > 0 && (
@@ -338,10 +346,13 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
         {result && (
           <p className="mt-3 text-sm text-mono-600 dark:text-mono-300" role="status">
             {result.checked === 0
-              ? 'No redemptions to check yet.'
+              ? 'No redemptions on this device to check yet.'
               : result.missing === 0
-                ? `All ${result.checked} redemptions are published.`
-                : `Found ${result.missing} missing of ${result.checked}. Republished ${result.republished}.`}
+                ? `All ${result.checked} redemptions recorded on this device are published.` +
+                  (ledger && distinct > result.checked
+                    ? ` The other ${distinct - result.checked} published were taken on your other devices or tills.`
+                    : '')
+                : `Found ${result.missing} missing of the ${result.checked} recorded on this device. Republished ${result.republished}.`}
           </p>
         )}
       </Panel>

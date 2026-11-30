@@ -170,26 +170,38 @@ export function merchantStats(
  * liability today — and one currency only, for `merchantStats`' reason: adding
  * XAF to EUR would be a confident lie.
  *
- * An approximation in one place, and knowingly: redemptions are matched to
- * issuance in aggregate rather than per coupon, because an incoming row carries
- * the id of the voucher the customer paid with, not of the one we sold them. A
- * coupon part-spent and then expired therefore subtracts from a total it is no
- * longer in, which is why the result has a floor. It errs low, which is the
- * right direction for a liability the merchant may have to honour.
+ * Matched PER VOUCHER: each live issuance owes its face value less the claims
+ * that carry its voucher id (same rule as `expiringSoon`), floored at zero.
+ * Matching in aggregate subtracted claims against vouchers that have since
+ * expired from the live total, so a stall with a long history read near zero
+ * while still owing real money (bart: €1.19 shown, a single live voucher still
+ * €1.45 out). Only issuances with no voucher id (restored or hand-edited rows)
+ * fall back to the aggregate, against the redemptions that match no issuance.
  */
 export function outstandingLiability(
   transactions: WalletTransaction[],
   { pubkey, unit, now }: { pubkey: string; unit: string; now: number },
 ): number {
-  const sum = (rows: WalletTransaction[]) => rows.reduce((total, tx) => total + tx.amount, 0)
+  const sum = (rows: WalletTransaction[]) =>
+    rows.reduce((total, tx) => total + (Number.isFinite(tx.amount) ? tx.amount : 0), 0)
   const mine = transactions.filter((tx) => tx.unit === unit)
+  const issuedRows = mine.filter((tx) => tx.type === 'issued')
+  const live = issuedRows.filter((tx) => !(tx.expiresAt !== undefined && tx.expiresAt <= now))
+  const knownIds = new Set(issuedRows.map((tx) => tx.voucherId).filter(Boolean))
 
-  const live = sum(
+  const claimsOf = (id: string) =>
+    mine.filter((tx) => tx.direction === 'in' && tx.voucherId === id && tx.type !== 'issued')
+  const tracked = live
+    .filter((tx) => tx.voucherId)
+    .reduce((total, tx) => total + Math.max(0, tx.amount - sum(claimsOf(tx.voucherId!))), 0)
+
+  const untracked = sum(live.filter((tx) => !tx.voucherId))
+  const unmatched = sum(
     mine.filter(
-      (tx) => tx.type === 'issued' && !(tx.expiresAt !== undefined && tx.expiresAt <= now),
+      (tx) => isOwnRedemption(tx, pubkey) && !(tx.voucherId && knownIds.has(tx.voucherId)),
     ),
   )
-  return Math.max(0, live - sum(mine.filter((tx) => isOwnRedemption(tx, pubkey))))
+  return tracked + Math.max(0, untracked - unmatched)
 }
 
 /**
@@ -201,19 +213,40 @@ export function outstandingLiability(
  *
  * Already-expired coupons are excluded. Nothing can be done about them, and
  * mixing them in would bury the ones that can still be spent.
+ *
+ * So are fully claimed ones: once every unit has come back there is nothing left
+ * for the expiry to take, and the date is irrelevant. Claims are matched to the
+ * issuance by voucher id, direction, unit and decimals, the same rule as the
+ * app's `issuedVoucher.isClaim`. A part-claimed voucher stays listed, because the
+ * remainder still lapses.
  */
 export function expiringSoon(
   transactions: WalletTransaction[],
   { now, withinDays = 7 }: { now: number; withinDays?: number },
 ): WalletTransaction[] {
   const deadline = now + withinDays * DAY_MS
+  const norm = (u: string | undefined) => u?.trim().toUpperCase() ?? ''
+  const claimedMinor = (issuance: WalletTransaction) =>
+    transactions
+      .filter(
+        (tx) =>
+          tx.direction === 'in' &&
+          tx.voucherId === issuance.voucherId &&
+          norm(tx.unit) !== '' &&
+          norm(tx.unit) === norm(issuance.unit) &&
+          tx.decimals === issuance.decimals,
+      )
+      .reduce((total, tx) => total + (Number.isFinite(tx.amount) ? tx.amount : 0), 0)
+  const fullyClaimed = (tx: WalletTransaction) =>
+    !!tx.voucherId && claimedMinor(tx) >= tx.amount
   return transactions
     .filter(
       (tx) =>
         tx.type === 'issued' &&
         tx.expiresAt !== undefined &&
         tx.expiresAt > now &&
-        tx.expiresAt <= deadline,
+        tx.expiresAt <= deadline &&
+        !fullyClaimed(tx),
     )
     .sort((a, b) => (a.expiresAt ?? 0) - (b.expiresAt ?? 0))
 }
