@@ -694,6 +694,13 @@ services:
       nostr-relay:
         condition: service_started
     environment:
+      # Non-USD vouchers are priced as BTC/USD x imani-xrate's table. Unset, the
+      # gateway logs xrate_not_configured and every EUR issue fails with
+      # VOUCHER_RATE_UNAVAILABLE (503). imani-xrate-test is not in
+      # docker-compose.test.yml; start the existing container by hand
+      # (`docker start imani-xrate-test`). Token matches its XRATE_SERVICE_TOKENS.
+      GATEWAY_WALLET_EXCHANGE_RATE_XRATE_URL: "${GATEWAY_WALLET_EXCHANGE_RATE_XRATE_URL:-http://imani-xrate:8095}"
+      GATEWAY_WALLET_EXCHANGE_RATE_XRATE_SERVICE_TOKEN: "${XRATE_SVC_TOKEN_GATEWAY_CUSTOMER:-xrate-local-only-token}"
       SPRING_DATASOURCE_URL: jdbc:postgresql://app-db:5432/imani_customer
       SPRING_DATASOURCE_USERNAME: customer
       SPRING_DATASOURCE_PASSWORD: customer
