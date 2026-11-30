@@ -88,7 +88,7 @@ const AUDITED = new Set<string>([
   'src/lib/claimReconcile.ts#reconcileClaims#cd506327fae6',
   'src/lib/couponExpiry.ts#lockedToSomeoneElse#84577bf96097',
   'src/lib/couponFaceRepair.ts#restatedFace#7fa34d6c8a4e',
-  'src/lib/couponTotals.ts#readable#7fa34d6c8a4e',
+  'src/lib/couponTotals.ts#tokenFactsOf#7fa34d6c8a4e',
   'src/lib/dmCrypto.ts#isLinkLockedToken#fd266fd0a09b',
   'src/lib/dmCrypto.ts#unwrapNip17Dm#de4a1944ca06',
   // #310 (imani-wallet#580): publishRedeemed answers null on any failure, so an unverifiable voucher
