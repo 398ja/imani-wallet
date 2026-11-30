@@ -38,7 +38,7 @@ EOF
 fi
 
 SERVICES=(
-  app-db mint-db
+  app-db mint-db hashicorp-vault-local
   bottin-api nostr-relay phoenixd-mock blossom
   imani-vault-jpa payment-adapter imani-mint-rest
   account-app gateway-customer gateway-portal merchant-service
@@ -161,6 +161,7 @@ if [ $# -eq 0 ]; then
   done
 
   compose up -d "${everything_else[@]}"
+  "$HERE/seed-hashi.sh"
 
   # Point gateway-customer at the mint by its CURRENT address.
   #
