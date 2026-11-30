@@ -14,7 +14,8 @@
  * shape production never produces reports green while telling you nothing.
  */
 
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -119,7 +120,7 @@ function keysForSeededCustomer(name: string): { nsec: string; npub: string } {
   }
 }
 
-function issueTo(count: number): { nsec: string; npub: string } {
+async function issueTo(count: number, walletUrl?: string): Promise<{ nsec: string; npub: string }> {
   // A fresh customer every recording. The seeder's default identity
   // (`demo-customer`) is stable across runs by design, so it accumulates
   // coupons from every previous recording and the wallet under measurement
@@ -163,7 +164,10 @@ function issueTo(count: number): { nsec: string; npub: string } {
     // coupons are mostly from one place, and it keeps the primary total
     // stable enough to assert on.
     const currency = CURRENCIES[i % CURRENCIES.length]
-    const out = execFileSync(
+    // Async, not execFileSync: the perf server in this process proxies the
+    // seeder's NIP-98 calls when PERF_ORIGIN is set, and a blocked event loop
+    // would deadlock it.
+    const { stdout: out } = await promisify(execFile)(
       'node',
       [
         'scripts/seed-merchant.mjs',
@@ -174,7 +178,12 @@ function issueTo(count: number): { nsec: string; npub: string } {
         '--currency',
         currency,
       ],
-      { cwd: ROOT, encoding: 'utf8' },
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+        env: walletUrl ? { ...process.env, WALLET_URL: walletUrl } : process.env,
+        maxBuffer: 16 * 1024 * 1024,
+      },
     )
     nsec = out.match(/nsec\s+(nsec1\w+)/)?.[1] ?? nsec
     npub = out.match(/customer\s+(npub1\w+)/)?.[1] ?? npub
@@ -225,7 +234,17 @@ async function main() {
     process.exit(2)
   }
 
-  const { nsec, npub } = EXISTING_CUSTOMER ? keysForSeededCustomer(EXISTING_CUSTOMER) : issueTo(COUPONS)
+  // The gateway checks a NIP-98 signature against ONE public origin
+  // (GATEWAY_SECURITY_NIP98_PUBLIC_BASE_URL, http://localhost:5173 on the local
+  // stack), so the browser and the seeder must both reach it through that
+  // origin. PERF_ORIGIN puts the perf server there and routes the seeder
+  // through it. Without it, the server takes a random port as before.
+  const origin = process.env.PERF_ORIGIN
+  const site = await serve(DIST, { withGateway: true, origin })
+
+  const { nsec, npub } = EXISTING_CUSTOMER
+    ? keysForSeededCustomer(EXISTING_CUSTOMER)
+    : await issueTo(COUPONS, origin ? site.url : undefined)
 
   // Wait for the GATEWAY to serve the gift wraps before opening the wallet.
   //
@@ -242,7 +261,6 @@ async function main() {
   // later. Waiting here, before the wallet opens, removes the race rather than
   // papering over it with a longer wait afterwards.
   await waitForGatewayToServe(npub, COUPONS)
-  const site = await serve(DIST, { withGateway: true })
   const browser = await chromium.launch()
 
   try {
@@ -361,6 +379,12 @@ async function main() {
     if (lastCount > 0) process.stdout.write('\n')
 
     console.log(`  wallet holds ${stored} coupons (wanted ${COUPONS})`)
+    if (process.env.DEBUG_RECORD && stored < COUPONS) {
+      const shot = join(ROOT, 'perf', 'record-failure.png')
+      await page.screenshot({ path: shot, fullPage: true }).catch(() => {})
+      console.log(`  at ${page.url()}, screenshot ${shot}`)
+      console.log((await page.innerText('body').catch(() => '')).slice(0, 600))
+    }
 
     const recorded = await capture(page, COUPONS, context)
     const snapshot: Snapshot = { ...recorded, sourceHash: sourceHash(ROOT) }
