@@ -961,6 +961,20 @@ function creditedSats(parsed: ParsedVoucherToken): number {
  * link-locked successor and back, and must read them exactly as `parseVoucherToken` does.
  */
 export function voucherOfSecret(secret: string, documents?: VoucherDocuments): SignedVoucherFields | null {
+  // Without documents the answer is a pure function of the secret, and every balance re-reads every
+  // proof of every coupon (`couponTotals`), so it is kept like a token's decode.
+  if (documents !== undefined || typeof secret !== 'string') return voucherOfSecretOf(secret, documents)
+  const hit = voucherBySecret.get(secret)
+  if (hit !== undefined) return hit
+  const value = deepFreeze(voucherOfSecretOf(secret, undefined))
+  if (voucherBySecret.size >= MEMO_LIMIT * 4) voucherBySecret.clear()
+  voucherBySecret.set(secret, value)
+  return value
+}
+
+const voucherBySecret = new Map<string, SignedVoucherFields | null>()
+
+function voucherOfSecretOf(secret: string, documents?: VoucherDocuments): SignedVoucherFields | null {
   try {
     const locked = lockedVoucherFrom(secret)
     if (locked) return locked
