@@ -78,9 +78,10 @@ describe('the send flow’s screens', () => {
   it('names the merchant on the voucher picker', async () => {
     draw(`/send?to=${'b'.repeat(64)}`)
 
-    await waitFor(() => expect(screen.getByText('Cocoa Roasters')).toBeTruthy())
+    // The pile's card prints the name, and its avatar carries it too.
+    await waitFor(() => expect(screen.getAllByText('Cocoa Roasters').length).toBeGreaterThan(0))
     // The handle, and NOT the key that used to stand in for it.
-    expect(screen.getByText('@cocoa')).toBeTruthy()
+    expect(screen.getAllByText('@cocoa').length).toBeGreaterThan(0)
     expect(screen.queryByText(/aaaaaaaa…aaaa/)).toBeNull()
   })
 
