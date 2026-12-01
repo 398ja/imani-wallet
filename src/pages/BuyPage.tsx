@@ -4,7 +4,7 @@ import { closedMessage } from '../lib/merchantStatus'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CreditCard } from 'lucide-react'
 
-import { Button, Screen, BackLink, Centered, buttonClasses } from '../components/ui'
+import { AmountEntry, Button, Screen, BackLink, Centered, buttonClasses } from '../components/ui'
 import { startPurchase } from '../lib/purchase'
 import { GUEST_BUY_ELSEWHERE, rememberPurchase } from '../lib/pendingPurchase'
 import { giftingOrigin, giftingPageUrl } from '../lib/giftingPage'
@@ -297,25 +297,15 @@ export function BuyPage({
         />
       ) : (
         <>
-          <label className="mb-2 block text-sm font-medium" htmlFor="amount">
-            Amount
-          </label>
-          {/*
-            `inputMode="decimal"` puts a number pad under a thumb without the
-            spinners and scroll-to-change that `type="number"` brings.
-
-            The focus ring is the app's own rather than the browser default, which
-            differs per platform and would be the one control here that looks
-            borrowed.
-          */}
-          <input
+          <AmountEntry
             id="amount"
-            inputMode="decimal"
-            autoComplete="off"
-            className="mb-2 w-full rounded-xl border border-mono-200 bg-transparent px-4 py-3 text-lg tabular-nums outline-none transition-colors duration-100 ease-out placeholder:text-mono-400 focus:border-mono-400 dark:border-mono-800 dark:focus:border-mono-600"
+            label="Amount"
+            currency={currency}
+            decimals={2}
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={setAmount}
             placeholder="25.00"
+            className="mb-2"
             aria-describedby={malformed ? 'amount-hint' : undefined}
             aria-invalid={malformed || undefined}
           />

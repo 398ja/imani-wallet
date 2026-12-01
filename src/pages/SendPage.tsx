@@ -10,6 +10,7 @@ import {
   Alert,
   Panel,
   Input,
+  AmountEntry,
   Centered,
   IdentityInline,
 } from '../components/ui'
@@ -587,35 +588,36 @@ export function SendPage({ pubkey }: { pubkey: string }) {
       </Panel>
 
       <div className="mt-4 space-y-4">
-        <Input
+        <AmountEntry
           label={`Amount (${chosen.unit})`}
-          // `decimal` gives a keypad with a separator; a zero-decimal currency
-          // has nothing to type after the point, so it gets the plain numeric one.
-          inputMode={chosen.decimals > 0 ? 'decimal' : 'numeric'}
-          placeholder={chosen.decimals > 0 ? '0.00' : '0'}
+          currency={chosen.unit}
+          decimals={chosen.decimals}
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={setAmount}
+          max={chosen.totalFaceValue}
           autoFocus
-        />
-        <p className="text-sm text-mono-500">
-          {formatFace(chosen.totalFaceValue, chosen)} available from{' '}
-          <MerchantText merchant={chosen.merchant} />
-          {choices.length > 1 && (
+          caption={
             <>
-              {' · '}
-              <button
-                type="button"
-                className="pressable -my-3 inline-block py-3 underline"
-                onClick={() => {
-                  setPicked(null)
-                  setAmount('')
-                }}
-              >
-                change
-              </button>
+              {formatFace(chosen.totalFaceValue, chosen)} available from{' '}
+              <MerchantText merchant={chosen.merchant} />
+              {choices.length > 1 && (
+                <>
+                  {' · '}
+                  <button
+                    type="button"
+                    className="pressable -my-3 inline-block py-3 underline"
+                    onClick={() => {
+                      setPicked(null)
+                      setAmount('')
+                    }}
+                  >
+                    change
+                  </button>
+                </>
+              )}
             </>
-          )}
-        </p>
+          }
+        />
 
         <Input
           label="Note (optional)"

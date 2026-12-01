@@ -4,6 +4,7 @@ export { Avatar } from './Avatar'
 export { Skeleton, SkeletonLine } from './Skeleton'
 export { RemoteImage } from './RemoteImage'
 export { Input } from './Input'
+export { AmountEntry } from './AmountEntry'
 export { Switch } from './Switch'
 export {
   Screen,

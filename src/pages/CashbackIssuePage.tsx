@@ -4,7 +4,7 @@ import { Check } from 'lucide-react'
 
 import { CancelCashback, ClaimLinkPanel } from '../components/CashbackClaimLink'
 
-import { Button, Screen, BackLink, PageHeader, Alert, Panel, Input } from '../components/ui'
+import { Button, Screen, BackLink, PageHeader, Alert, Panel, Input, AmountEntry } from '../components/ui'
 import type { IssuedCashback } from '../lib/cashback'
 import { createCashbackIssuer } from '../lib/cashbackIssue'
 import { useLiveCashbackStatus } from '../lib/cashbackLiveStatus'
@@ -208,12 +208,12 @@ export function CashbackIssuePage({
       {error && <Alert>{error}</Alert>}
 
       <Panel className="p-4">
-        <Input
+        <AmountEntry
           label={`Amount (${merchant.issuanceCurrency})`}
-          inputMode="decimal"
-          placeholder="0.00"
+          currency={merchant.issuanceCurrency}
+          decimals={decimals}
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={setAmount}
           autoFocus
         />
         <div className="mt-4">

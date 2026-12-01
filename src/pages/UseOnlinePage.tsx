@@ -3,7 +3,7 @@ import { checkoutRefusalMessage, splitCheckoutRefusalMessage } from '../lib/chec
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Copy, ExternalLink, Globe } from 'lucide-react'
 
-import { Alert, BackLink, Button, Centered, DetailRow, IdentityInline, Input, Notice, PageHeader, Panel, Screen } from '../components/ui'
+import { Alert, AmountEntry, BackLink, Button, Centered, DetailRow, IdentityInline, Notice, PageHeader, Panel, Screen } from '../components/ui'
 import { humanName } from '../lib/identity'
 import { getTransactionRow, listVouchers } from '../lib/wallet'
 import { toMerchants } from '../lib/merchants'
@@ -402,13 +402,13 @@ function AmountScreen({ pubkey, stall, deps }: { pubkey: string; stall: string; 
       </Panel>
 
       <div className="mt-8 space-y-6">
-        <Input
+        <AmountEntry
           label={`Amount (${unit})`}
-          className="text-lg"
-          inputMode={decimals > 0 ? 'decimal' : 'numeric'}
-          placeholder={decimals > 0 ? '0.00' : '0'}
+          currency={unit}
+          decimals={decimals}
           value={amountText}
-          onChange={(e) => setAmountText(e.target.value)}
+          onChange={setAmountText}
+          max={usable}
           aria-describedby={obstacleText ? 'online-obstacle' : undefined}
           autoFocus
         />
