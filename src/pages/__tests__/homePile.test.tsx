@@ -2,12 +2,12 @@
  * @vitest-environment jsdom
  */
 /**
- * Home's stall pile: tapping a card lifts it and offers Pay with it and Visit stall, and
- * nothing else (no voucher list; that lives on the stall's page).
+ * Home's stall pile: tapping a card goes straight to that stall's page, with no
+ * interstitial in between.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes, useParams } from 'react-router-dom'
 import { MemoryRouter } from 'react-router-dom'
 import type { VoucherRow } from '@imani/wallet-storage'
 
@@ -45,13 +45,17 @@ function row(token_id: string, expiresInMs: number | undefined): VoucherRow {
   }
 }
 
+function StallStub() {
+  return <p>stall page {useParams().pk}</p>
+}
+
 const open = () =>
   render(
     <MemoryRouter>
       <Routes>
         <Route path="/" element={<MerchantsPage pubkey={ME} />} />
         <Route path="/send" element={<p>send screen</p>} />
-        <Route path="/merchants/:pk" element={<p>stall page</p>} />
+        <Route path="/merchants/:pk" element={<StallStub />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -63,34 +67,14 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('home pile', () => {
-  it('lifts a tapped stall and offers only Pay with it and Visit stall', async () => {
+  it('a tapped stall opens its stall page directly', async () => {
     h.rows = [row('a', 30 * DAY), row('b', 30 * DAY)]
     open()
+    expect(await screen.findByText('Total balance')).toBeTruthy()
     const card = (await screen.findAllByText('Test Stall'))[0].closest('button') as HTMLButtonElement
     fireEvent.click(card)
-    expect(card.getAttribute('aria-expanded')).toBe('true')
-    // The balance steps aside while a stall is lifted.
-    expect(screen.queryByText('Total balance')).toBeNull()
-    expect(screen.getByRole('button', { name: /Pay with it/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Visit stall/ })).toBeTruthy()
-    expect(screen.queryByRole('list')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /Close/ }))
-    expect(screen.getByText('Total balance')).toBeTruthy()
-  })
-
-  it('Pay with it opens Send from that stall', async () => {
-    h.rows = [row('a', 30 * DAY)]
-    open()
-    fireEvent.click((await screen.findAllByText('Test Stall'))[0].closest('button') as HTMLButtonElement)
-    fireEvent.click(screen.getByRole('button', { name: /Pay with it/ }))
-    expect(screen.getByText('send screen')).toBeTruthy()
-  })
-
-  it('Visit stall opens the stall page', async () => {
-    h.rows = [row('a', 30 * DAY)]
-    open()
-    fireEvent.click((await screen.findAllByText('Test Stall'))[0].closest('button') as HTMLButtonElement)
-    fireEvent.click(screen.getByRole('button', { name: /Visit stall/ }))
-    expect(screen.getByText('stall page')).toBeTruthy()
+    expect(screen.getByText(`stall page ${STALL}`)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Pay with it/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Visit stall/ })).toBeNull()
   })
 })
