@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowRight, BadgeCheck, ChevronRight, Clock, QrCode, ScanLine, Search, Send, Store, X } from 'lucide-react'
 
+import { AmountEntry } from '../../components/ui/AmountEntry'
 import { Avatar } from '../../components/ui/Avatar'
 import { ImaniMark } from '../../components/ui/ImaniMark'
 import { printShadow } from '../../lib/printShadow'
@@ -195,50 +196,6 @@ function ExpiryTag({ text, onBanner }: { text: string; onBanner?: boolean }) {
   )
 }
 
-/** Quick amounts under the field: most sends are "some of it" or "all of it". */
-function QuickAmounts({ stall, onPick }: { stall: Stall; onPick: (v: string) => void }) {
-  const fmt = (n: number) =>
-    stall.currency === '₦' ? `${Math.round(n).toLocaleString()}` : (Math.round(n * 100) / 100).toFixed(2)
-  return (
-    <div className="flex gap-2">
-      {[
-        ['¼', stall.figure / 4],
-        ['½', stall.figure / 2],
-        ['All', stall.figure],
-      ].map(([label, v]) => (
-        <button
-          key={String(label)}
-          type="button"
-          onClick={() => onPick(fmt(Number(v)))}
-          className="pressable flex-1 rounded-full bg-mono-100 py-2 text-sm font-medium text-mono-700 dark:bg-mono-800 dark:text-mono-200"
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function AmountField({ stall, value, onChange }: { stall: Stall; value: string; onChange: (v: string) => void }) {
-  return (
-    <label className="block">
-      <span className="sr-only">Amount</span>
-      <span className="flex items-baseline justify-center">
-        <span className="text-3xl font-semibold text-mono-400">{stall.currency}</span>
-        <input
-          inputMode="decimal"
-          autoComplete="off"
-          placeholder="0"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          style={{ width: `${Math.max(1, value.length) + 0.5}ch` }}
-          className="tabular bg-transparent text-left text-amount text-mono-900 outline-none placeholder:text-mono-300 dark:text-mono-50"
-        />
-      </span>
-    </label>
-  )
-}
-
 function PrimaryButton({ children, disabled }: { children: ReactNode; disabled?: boolean }) {
   return (
     <button
@@ -348,20 +305,57 @@ function StallPile({
   const BAND = HELD.length <= 4 ? 74 : HELD.length <= 7 ? 64 : 56
   const OPEN_H = 196
   const openIndex = open ? stalls.findIndex((s) => s.key === open) : -1
+  const scroller = useRef<HTMLDivElement>(null)
+  const [top, setTop] = useState(0)
+  /*
+    A vertical carousel. The pile lives in its own window that a thumb can flick,
+    snapping band by band. A card that scrolls past the top does not vanish: it tucks
+    under the edge, a little smaller each step, like passes sliding into a wallet
+    sleeve, so you always see where you are and that there is more above.
+  */
+  const fullHeight = BAND * (stalls.length - 1) + 150
+  const scrolls = !open && stalls.length > 4
+  // Room above the front card for the tucked ones to peek out.
+  const PAD = scrolls ? 20 : 0
+  useEffect(() => {
+    if (open && scroller.current) scroller.current.scrollTop = 0
+    if (open) setTop(0)
+  }, [open])
   if (stalls.length === 0) return <p className="py-10 text-center text-sm text-mono-500">No stall matches “{query}”.</p>
   return (
     <div
-      className="spring relative transition-[height]"
-      style={{ height: open ? OPEN_H + 24 : BAND * (stalls.length - 1) + 150 }}
+      ref={scroller}
+      onScroll={(e) => setTop(e.currentTarget.scrollTop)}
+      className={`spring relative -mx-2 px-2 transition-[height] ${scrolls ? 'snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : ''}`}
+      style={{
+        height: open ? OPEN_H + 24 : scrolls ? `min(${fullHeight + PAD}px, max(330px, calc(100dvh - 330px)))` : fullHeight,
+      }}
     >
+      <div className="relative" style={{ height: scrolls ? fullHeight + PAD + 16 : '100%' }}>
+        {scrolls &&
+          stalls.map((s, i) => (
+            <div key={`snap-${s.key}`} aria-hidden className="absolute inset-x-0 snap-start" style={{ top: i * BAND, height: 1 }} />
+          ))}
       {stalls.map((stall, i) => {
         const isOpen = stall.key === open
-        const y = open ? (isOpen ? 0 : OPEN_H + 40 + (i - (i > openIndex ? 1 : 0)) * 10) : i * BAND
+        // How far this card has slid past the top of the window, in bands.
+        const past = scrolls ? Math.max(0, (top - i * BAND) / BAND) : 0
+        const tucked = Math.min(past, 4)
+        const y = open
+          ? isOpen
+            ? 0
+            : OPEN_H + 40 + (i - (i > openIndex ? 1 : 0)) * 10
+          : past > 0
+            ? top + PAD - tucked * 6
+            : i * BAND + PAD
+        const scale = open && !isOpen ? 0.94 : 1 - tucked * 0.03
         const style: CSSProperties = {
-          transform: `translateY(${y}px) scale(${open && !isOpen ? 0.94 : 1})`,
-          opacity: open && !isOpen ? 0 : 1,
+          transform: `translateY(${y}px) scale(${scale})`,
+          transformOrigin: 'top center',
+          opacity: open && !isOpen ? 0 : past > 3 ? Math.max(0, 4 - past) : 1,
           zIndex: isOpen ? 50 : i,
-          pointerEvents: open && !isOpen ? 'none' : 'auto',
+          pointerEvents: (open && !isOpen) || past > 0.5 ? 'none' : 'auto',
+          transition: scrolls ? 'none' : undefined,
         }
         return (
           <button
@@ -384,6 +378,7 @@ function StallPile({
           </button>
         )
       })}
+      </div>
     </div>
   )
 }
@@ -422,8 +417,15 @@ function WalletConcept({ initial, query: initialQuery }: { initial?: string; que
 
       {open && openIndex >= 0 && (
         <div className="spring mt-2 space-y-5 transition-opacity">
-          <AmountField stall={STALLS[openIndex]} value={amount} onChange={setAmount} />
-          <QuickAmounts stall={STALLS[openIndex]} onPick={setAmount} />
+          {/* The real shared control, so the lab shows exactly what ships. */}
+          <AmountEntry
+            label="Amount"
+            currency={STALLS[openIndex].currency === '₦' ? 'NGN' : 'EUR'}
+            decimals={STALLS[openIndex].currency === '₦' ? 0 : 2}
+            value={amount}
+            onChange={setAmount}
+            max={Math.round(STALLS[openIndex].figure * (STALLS[openIndex].currency === '₦' ? 1 : 100))}
+          />
           <PrimaryButton disabled={!amount}>
             Review send <ArrowRight className="h-4 w-4" aria-hidden />
           </PrimaryButton>
