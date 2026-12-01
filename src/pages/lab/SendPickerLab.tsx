@@ -17,6 +17,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { ArrowRight, BadgeCheck, ChevronRight, Clock, QrCode, ScanLine, Search, Send, Store, X } from 'lucide-react'
 
 import { Avatar } from '../../components/ui/Avatar'
+import { ImaniMark } from '../../components/ui/ImaniMark'
 import { printShadow } from '../../lib/printShadow'
 
 // ── Canned data ────────────────────────────────────────────────────────────
@@ -250,6 +251,15 @@ function PrimaryButton({ children, disabled }: { children: ReactNode; disabled?:
   )
 }
 
+/** The pass's imani mark, now in the bottom-right corner (same mark and shadow as Pass.tsx). */
+function ImaniBadge() {
+  return (
+    <span role="img" aria-label="imani" className="text-white">
+      <ImaniMark outlined className="h-[18px] w-[18px]" style={{ filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.45))' }} />
+    </span>
+  )
+}
+
 /** The stall's banner with its name and balance printed over it, like the home deck's pass. */
 function MiniPass({ stall, height, children, hideAmount }: { stall: Stall; height: number; children?: ReactNode; hideAmount?: boolean }) {
   const shadow = printShadow(stall.fg)
@@ -364,10 +374,11 @@ function StallPile({
           >
             <MiniPass stall={stall} height={isOpen ? OPEN_H : 150}>
               <div className="flex items-end justify-between">
-                <span className="text-xs font-medium opacity-90">
-                  {stall.count === 1 ? '1 voucher' : `${stall.count} vouchers`}
+                <span className="flex items-center gap-2 text-xs font-medium">
+                  <span className="opacity-90">{stall.count === 1 ? '1 voucher' : `${stall.count} vouchers`}</span>
+                  {stall.expiring && <ExpiryTag text={stall.expiring} onBanner />}
                 </span>
-                {stall.expiring && <ExpiryTag text={stall.expiring} onBanner />}
+                <ImaniBadge />
               </div>
             </MiniPass>
           </button>
@@ -565,9 +576,9 @@ function CarouselConcept() {
 /*
   The customer home with the swipe deck replaced by the pile, so Home and Send are one
   object: the card you see on Home is the card you pick when paying. Balance and the two
-  big actions stay where they are. Tapping a stall lifts it like on Send; instead of an
-  amount it offers what Home is for (pay with it, or see its vouchers), and the stall page
-  is one tap further, not the only place to go.
+  big actions stay where they are. Tapping a stall lifts it like on Send and offers the two
+  things Home is for: pay with it, or visit the stall. No voucher list here (owner's call):
+  the stall page keeps that detail.
 */
 function HomeConcept({ initial, query: initialQuery }: { initial?: string; query?: string }) {
   const [open, setOpen] = useState<string | null>(initial ?? null)
@@ -622,19 +633,6 @@ function HomeConcept({ initial, query: initialQuery }: { initial?: string; query
               <Store className="h-4 w-4" aria-hidden /> Visit stall
             </button>
           </div>
-          <ul className="overflow-hidden rounded-2xl bg-white dark:bg-mono-900">
-            {Array.from({ length: chosen.count }, (_, i) => (
-              <li key={i} className="flex items-center justify-between px-4 py-3 text-[15px] [&+&]:border-t [&+&]:border-mono-100 dark:[&+&]:border-mono-800">
-                <span className="text-mono-700 dark:text-mono-200">Voucher {i + 1}</span>
-                <span className="tabular font-semibold text-mono-900 dark:text-mono-50">
-                  {chosen.currency}
-                  {chosen.currency === '₦'
-                    ? Math.round(chosen.figure / chosen.count).toLocaleString()
-                    : (chosen.figure / chosen.count).toFixed(2)}
-                </span>
-              </li>
-            ))}
-          </ul>
         </div>
       )}
     </div>
