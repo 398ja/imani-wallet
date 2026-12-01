@@ -444,10 +444,12 @@ export const issuerKey = coreIssuerKey
  *
  * Deliberately not `merchant.groups[].vouchers`. Those are voucher-send Vouchers
  * produced by `toVoucher`, which drops `token_id` and maps
- * `voucher_id: row.voucher_id ?? row.token_id`. `voucher_id` is a merchant
- * TEMPLATE id — two coupons issued from the same template share it — so it can
- * neither key a React list nor address a detail route. `token_id` is the store's
- * primary key and is content-derived, so it is unique per coupon.
+ * `voucher_id: row.voucher_id ?? row.token_id`. `voucher_id` is the issuance id
+ * (CONTEXT.md, "Voucher id"): one per issuance, but every row split from that
+ * voucher keeps it (the change of a partial spend, the parts of an aborted
+ * bundle), and a legacy row has none. So it can neither key a React list nor
+ * address a detail route. `token_id` is the store's primary key and is
+ * content-derived, so it is unique per stored row.
  *
  * The count here must match `findMerchant(...).voucherCount`, which comes from
  * VoucherGrouper; `isLive` exists to keep those two in step, and a test pins it.

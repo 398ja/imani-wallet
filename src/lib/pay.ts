@@ -285,8 +285,9 @@ export const RETRY_POLL_INTERVAL_MS = 2_000
  * no-opped, leaving the just-spent coupon in the wallet at full face value while
  * `{...row}` spread nothing and the change row lost its issuer, unit and
  * decimals. `couponsFor`'s doc in merchants.ts already spells out why voucher_id
- * cannot address one coupon: it is a merchant TEMPLATE id, shared between
- * coupons issued together, so even a hit could have returned the wrong row.
+ * cannot address one coupon: it is the issuance id, kept by every row split
+ * from the same voucher (this change row included), so even a hit could have
+ * returned the wrong row.
  *
  * Exported for tests: this is the money-losing path and it is worth pinning.
  */
