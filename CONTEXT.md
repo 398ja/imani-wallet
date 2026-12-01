@@ -22,7 +22,7 @@ A legacy or plain ecash row has none, and shows no id.
 _Avoid_: Issuance id, token id
 
 **Token fingerprint**:
-The wallet's own row key, `sha256(token)` (`token_id`). Changes whenever the proofs change, so it
+The wallet's own row key, the first 32 hex characters of `sha256(token)` (`token_id`). Changes whenever the proofs change, so it
 names a stored row, not a voucher. Shown only in a transaction's raw details. The support
 snapshot salts it before it leaves the device.
 _Avoid_: voucher id
