@@ -704,9 +704,8 @@ services:
     environment:
       # Non-USD vouchers are priced as BTC/USD x imani-xrate's table. Unset, the
       # gateway logs xrate_not_configured and every EUR issue fails with
-      # VOUCHER_RATE_UNAVAILABLE (503). imani-xrate-test is not in
-      # docker-compose.test.yml; start the existing container by hand
-      # (`docker start imani-xrate-test`). Token matches its XRATE_SERVICE_TOKENS.
+      # VOUCHER_RATE_UNAVAILABLE (503). The imani-xrate service is defined below
+      # and started by up.sh. Token matches its XRATE_SERVICE_TOKENS.
       GATEWAY_WALLET_EXCHANGE_RATE_XRATE_URL: "${GATEWAY_WALLET_EXCHANGE_RATE_XRATE_URL:-http://imani-xrate:8095}"
       GATEWAY_WALLET_EXCHANGE_RATE_XRATE_SERVICE_TOKEN: "${XRATE_SVC_TOKEN_GATEWAY_CUSTOMER:-xrate-local-only-token}"
       SPRING_DATASOURCE_URL: jdbc:postgresql://app-db:5432/imani_customer
@@ -1020,6 +1019,30 @@ services:
     volumes:
       - ${WALLET_DEPLOY_DIR:-.}/seed-bottin.sql:/seed-bottin.sql:ro
     restart: "no"
+    networks:
+      - imani-internal
+
+  # Fiat exchange rates (units per USD). gateway-customer prices every non-USD
+  # voucher as BTC/USD x this table; without it EUR issuance fails with
+  # VOUCHER_RATE_UNAVAILABLE. Its database and role already exist on app-db.
+  imani-xrate:
+    image: ${XRATE_IMAGE:-docker.398ja.xyz/staging/imani-xrate:latest}
+    container_name: imani-xrate-test
+    depends_on:
+      app-db:
+        condition: service_healthy
+    environment:
+      XRATE_DB_URL: jdbc:postgresql://app-db:5432/imani_xrate
+      XRATE_DB_USER: xrate
+      XRATE_DB_PASSWORD: xrate-local-only
+      # Must match GATEWAY_WALLET_EXCHANGE_RATE_XRATE_SERVICE_TOKEN on gateway-customer.
+      XRATE_SERVICE_TOKENS: "gateway-customer:xrate-local-only-token,gateway-core:xrate-local-only-token-core"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8095/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
     networks:
       - imani-internal
 

@@ -38,7 +38,7 @@ EOF
 fi
 
 SERVICES=(
-  app-db mint-db hashicorp-vault-local
+  app-db mint-db hashicorp-vault-local imani-xrate
   bottin-api nostr-relay phoenixd-mock blossom
   imani-vault-jpa payment-adapter imani-mint-rest
   account-app gateway-customer gateway-portal merchant-service
