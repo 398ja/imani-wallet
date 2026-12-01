@@ -14,7 +14,7 @@
  *  - prefers-reduced-motion swaps every slide for a cross-fade
  */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowRight, BadgeCheck, ChevronRight, Clock, Search, X } from 'lucide-react'
+import { ArrowRight, BadgeCheck, ChevronRight, Clock, QrCode, ScanLine, Search, Send, Store, X } from 'lucide-react'
 
 import { Avatar } from '../../components/ui/Avatar'
 import { printShadow } from '../../lib/printShadow'
@@ -264,7 +264,13 @@ function MiniPass({ stall, height, children, hideAmount }: { stall: Stall; heigh
             <p className="truncate text-[15px] font-semibold leading-tight">{stall.name}</p>
             <p className="truncate text-xs opacity-85">{stall.handle}</p>
           </div>
-          {!hideAmount && <p className="tabular text-lg font-semibold tracking-tight">{stall.amount}</p>}
+          {!hideAmount && (
+            <p className="tabular flex items-center gap-1.5 text-lg font-semibold tracking-tight">
+              {/* The expiry tag sits at the card's foot, hidden in a pile; this keeps the cue on the band. */}
+              {stall.expiring && <Clock className="h-4 w-4 text-amber-300" aria-label={stall.expiring} />}
+              {stall.amount}
+            </p>
+          )}
         </div>
         {children}
       </div>
@@ -280,24 +286,101 @@ function MiniPass({ stall, height, children, hideAmount }: { stall: Stall; heigh
   top, the rest sink out of the way, and the amount is asked for right on the card. Picking
   and amount become one step, and the voucher you are spending never leaves the screen.
 */
-function WalletConcept({ initial, query: initialQuery }: { initial?: string; query?: string }) {
-  const [open, setOpen] = useState<string | null>(initial ?? null)
-  const [amount, setAmount] = useState('')
+/** Filter and order the held stalls: expiring first, then by word-start match on the query. */
+function useStallFilter(initialQuery?: string) {
   const [query, setQuery] = useState(initialQuery ?? '')
-  /*
-    Scaling to many stalls, the way Apple Wallet does: the bands tighten as the stack grows
-    (74px for a few, 56px at eight or more, which still fits the avatar, name and balance), so
-    ten stalls fit one phone screen. Past six, a find field appears, and the stalls with a
-    coupon about to expire lead, because those are the ones worth spending first.
-  */
-  const many = HELD.length > 6
-  const BAND = HELD.length <= 4 ? 74 : HELD.length <= 7 ? 64 : 56
-  const OPEN_H = 196
   const q = query.trim().toLowerCase()
-  const STALLS = [...HELD]
+  const stalls = [...HELD]
     .sort((a, b) => Number(!!b.expiring) - Number(!!a.expiring))
     // Word starts, not substrings: "b" finds Bridge and Bloom, not every name with a b in it.
     .filter((s) => !q || `${s.name} ${s.handle.slice(1)}`.toLowerCase().split(/[^a-z0-9]+/).some((w) => w.startsWith(q)))
+  return { query, setQuery, stalls }
+}
+
+/** Shown once a wallet holds more than six stalls: below that, the pile is already scannable. */
+function FindField({ query, onQuery }: { query: string; onQuery: (v: string) => void }) {
+  if (HELD.length <= 6) return null
+  return (
+    <label className="mb-4 flex items-center gap-2 rounded-xl bg-mono-200/60 px-3 py-2 dark:bg-mono-800">
+      <Search className="h-4 w-4 text-mono-500" aria-hidden />
+      <input
+        value={query}
+        onChange={(e) => onQuery(e.target.value)}
+        placeholder={`Find among ${HELD.length} stalls`}
+        className="w-full bg-transparent text-[15px] text-mono-900 outline-none placeholder:text-mono-500 dark:text-mono-50"
+      />
+      {query && (
+        <button type="button" onClick={() => onQuery('')} className="pressable text-mono-500" aria-label="Clear">
+          <X className="h-4 w-4" />
+        </button>
+      )}
+    </label>
+  )
+}
+
+/*
+  The pile itself, shared by Home and Send so the two screens are the same object.
+  Scaling to many stalls, the way Apple Wallet does: the bands tighten as the stack grows
+  (74px for a few, 56px at eight or more, which still fits the avatar, name and balance), so
+  ten stalls fit one phone screen. Tap one: it lifts to the top and the rest sink away.
+*/
+function StallPile({
+  stalls,
+  open,
+  onOpen,
+  query,
+}: {
+  stalls: Stall[]
+  open: string | null
+  onOpen: (key: string) => void
+  query: string
+}) {
+  const BAND = HELD.length <= 4 ? 74 : HELD.length <= 7 ? 64 : 56
+  const OPEN_H = 196
+  const openIndex = open ? stalls.findIndex((s) => s.key === open) : -1
+  if (stalls.length === 0) return <p className="py-10 text-center text-sm text-mono-500">No stall matches “{query}”.</p>
+  return (
+    <div
+      className="spring relative transition-[height]"
+      style={{ height: open ? OPEN_H + 24 : BAND * (stalls.length - 1) + 150 }}
+    >
+      {stalls.map((stall, i) => {
+        const isOpen = stall.key === open
+        const y = open ? (isOpen ? 0 : OPEN_H + 40 + (i - (i > openIndex ? 1 : 0)) * 10) : i * BAND
+        const style: CSSProperties = {
+          transform: `translateY(${y}px) scale(${open && !isOpen ? 0.94 : 1})`,
+          opacity: open && !isOpen ? 0 : 1,
+          zIndex: isOpen ? 50 : i,
+          pointerEvents: open && !isOpen ? 'none' : 'auto',
+        }
+        return (
+          <button
+            key={stall.key}
+            type="button"
+            onClick={() => onOpen(stall.key)}
+            aria-expanded={isOpen}
+            className="spring absolute inset-x-0 top-0 block text-left transition-[transform,opacity] active:brightness-95"
+            style={style}
+          >
+            <MiniPass stall={stall} height={isOpen ? OPEN_H : 150}>
+              <div className="flex items-end justify-between">
+                <span className="text-xs font-medium opacity-90">
+                  {stall.count === 1 ? '1 voucher' : `${stall.count} vouchers`}
+                </span>
+                {stall.expiring && <ExpiryTag text={stall.expiring} onBanner />}
+              </div>
+            </MiniPass>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function WalletConcept({ initial, query: initialQuery }: { initial?: string; query?: string }) {
+  const [open, setOpen] = useState<string | null>(initial ?? null)
+  const [amount, setAmount] = useState('')
+  const { query, setQuery, stalls: STALLS } = useStallFilter(initialQuery)
   const openIndex = open ? STALLS.findIndex((s) => s.key === open) : -1
 
   return (
@@ -323,54 +406,8 @@ function WalletConcept({ initial, query: initialQuery }: { initial?: string; que
         )}
       </div>
 
-      {many && !open && (
-        <label className="mb-4 flex items-center gap-2 rounded-xl bg-mono-200/60 px-3 py-2 dark:bg-mono-800">
-          <Search className="h-4 w-4 text-mono-500" aria-hidden />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={`Find among ${HELD.length} stalls`}
-            className="w-full bg-transparent text-[15px] text-mono-900 outline-none placeholder:text-mono-500 dark:text-mono-50"
-          />
-        </label>
-      )}
-      {STALLS.length === 0 && <p className="py-10 text-center text-sm text-mono-500">No stall matches “{query}”.</p>}
-
-      <div
-        className="spring relative transition-[height]"
-        style={{ height: open ? OPEN_H + 24 : STALLS.length ? BAND * (STALLS.length - 1) + 150 : 0 }}
-      >
-        {STALLS.map((stall, i) => {
-          const isOpen = stall.key === open
-          // Closed: fanned bands. Open: the chosen card at the top, the rest sunk below and faded.
-          const y = open ? (isOpen ? 0 : OPEN_H + 40 + (i - (i > openIndex ? 1 : 0)) * 10) : i * BAND
-          const style: CSSProperties = {
-            transform: `translateY(${y}px) scale(${open && !isOpen ? 0.94 : 1})`,
-            opacity: open && !isOpen ? 0 : 1,
-            zIndex: isOpen ? 50 : i,
-            pointerEvents: open && !isOpen ? 'none' : 'auto',
-          }
-          return (
-            <button
-              key={stall.key}
-              type="button"
-              onClick={() => setOpen(stall.key)}
-              aria-expanded={isOpen}
-              className="spring absolute inset-x-0 top-0 block text-left transition-[transform,opacity] active:brightness-95"
-              style={style}
-            >
-              <MiniPass stall={stall} height={isOpen ? OPEN_H : 150}>
-                <div className="flex items-end justify-between">
-                  <span className="text-xs font-medium opacity-90">
-                    {stall.count === 1 ? '1 voucher' : `${stall.count} vouchers`}
-                  </span>
-                  {stall.expiring && <ExpiryTag text={stall.expiring} onBanner />}
-                </div>
-              </MiniPass>
-            </button>
-          )
-        })}
-      </div>
+      {!open && <FindField query={query} onQuery={setQuery} />}
+      <StallPile stalls={STALLS} open={open} onOpen={setOpen} query={query} />
 
       {open && openIndex >= 0 && (
         <div className="spring mt-2 space-y-5 transition-opacity">
@@ -523,6 +560,107 @@ function CarouselConcept() {
   )
 }
 
+// ── Home: the same pile ─────────────────────────────────────────────────────
+
+/*
+  The customer home with the swipe deck replaced by the pile, so Home and Send are one
+  object: the card you see on Home is the card you pick when paying. Balance and the two
+  big actions stay where they are. Tapping a stall lifts it like on Send; instead of an
+  amount it offers what Home is for (pay with it, or see its vouchers), and the stall page
+  is one tap further, not the only place to go.
+*/
+function HomeConcept({ initial, query: initialQuery }: { initial?: string; query?: string }) {
+  const [open, setOpen] = useState<string | null>(initial ?? null)
+  const { query, setQuery, stalls } = useStallFilter(initialQuery)
+  const eur = HELD.filter((s) => s.currency === '€').reduce((t, s) => t + s.figure, 0)
+  const ngn = HELD.filter((s) => s.currency === '₦').reduce((t, s) => t + s.figure, 0)
+  const chosen = stalls.find((s) => s.key === open)
+
+  return (
+    <div>
+      {!open && (
+        <>
+          <div className="mb-5 pt-2">
+            <p className="text-sm text-mono-500">Total balance</p>
+            <p className="tabular text-amount text-mono-900 dark:text-mono-50">€{eur.toFixed(2)}</p>
+            {ngn > 0 && <p className="tabular text-sm text-mono-500">+ ₦{ngn.toLocaleString()}</p>}
+          </div>
+          <div className="mb-7 grid grid-cols-2 gap-3">
+            <button type="button" className="pressable flex items-center justify-center gap-2 rounded-2xl bg-mono-900 py-3.5 font-semibold text-white dark:bg-mono-50 dark:text-mono-900">
+              <ScanLine className="h-5 w-5" aria-hidden /> Scan
+            </button>
+            <button type="button" className="pressable flex items-center justify-center gap-2 rounded-2xl bg-white py-3.5 font-semibold text-mono-900 ring-1 ring-mono-200 dark:bg-mono-900 dark:text-mono-50 dark:ring-mono-800">
+              <QrCode className="h-5 w-5" aria-hidden /> Receive
+            </button>
+          </div>
+        </>
+      )}
+
+      <div className="mb-3 flex items-baseline justify-between">
+        <h2 className="text-[22px] font-semibold tracking-tight text-mono-900 dark:text-mono-50">
+          {open ? (chosen?.name ?? 'Stall') : 'Your stalls'}
+        </h2>
+        {open ? (
+          <button type="button" onClick={() => setOpen(null)} className="pressable inline-flex items-center gap-1 text-sm font-medium text-mono-500">
+            <X className="h-4 w-4" aria-hidden /> Close
+          </button>
+        ) : (
+          <span className="text-sm text-mono-500">{HELD.length}</span>
+        )}
+      </div>
+
+      {!open && <FindField query={query} onQuery={setQuery} />}
+      <StallPile stalls={stalls} open={open} onOpen={setOpen} query={query} />
+
+      {chosen && (
+        <div className="spring mt-2 space-y-3 transition-opacity">
+          <div className="grid grid-cols-2 gap-3">
+            <button type="button" className="pressable flex items-center justify-center gap-2 rounded-2xl bg-mono-900 py-3.5 font-semibold text-white dark:bg-mono-50 dark:text-mono-900">
+              <Send className="h-4 w-4" aria-hidden /> Pay with it
+            </button>
+            <button type="button" className="pressable flex items-center justify-center gap-2 rounded-2xl bg-white py-3.5 font-semibold text-mono-900 ring-1 ring-mono-200 dark:bg-mono-900 dark:text-mono-50 dark:ring-mono-800">
+              <Store className="h-4 w-4" aria-hidden /> Visit stall
+            </button>
+          </div>
+          <ul className="overflow-hidden rounded-2xl bg-white dark:bg-mono-900">
+            {Array.from({ length: chosen.count }, (_, i) => (
+              <li key={i} className="flex items-center justify-between px-4 py-3 text-[15px] [&+&]:border-t [&+&]:border-mono-100 dark:[&+&]:border-mono-800">
+                <span className="text-mono-700 dark:text-mono-200">Voucher {i + 1}</span>
+                <span className="tabular font-semibold text-mono-900 dark:text-mono-50">
+                  {chosen.currency}
+                  {chosen.currency === '₦'
+                    ? Math.round(chosen.figure / chosen.count).toLocaleString()
+                    : (chosen.figure / chosen.count).toFixed(2)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Today's customer home, for comparison: balance, actions, one swipeable card at a time. */
+function CurrentHome() {
+  const s = HELD[0]
+  return (
+    <div>
+      <div className="mb-6 rounded-2xl bg-white p-5 dark:bg-mono-900">
+        <p className="text-sm text-mono-500">Total balance</p>
+        <p className="text-amount text-mono-900 dark:text-mono-50">€{HELD.filter((x) => x.currency === '€').reduce((t, x) => t + x.figure, 0).toFixed(2)}</p>
+      </div>
+      <div className="mb-6 grid grid-cols-2 gap-3">
+        <div className="flex items-center justify-center gap-2 rounded-xl bg-mono-900 py-3 font-medium text-white"><ScanLine className="h-5 w-5" /> Scan</div>
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-mono-300 py-3 font-medium"><QrCode className="h-5 w-5" /> Receive</div>
+      </div>
+      <MiniPass stall={s} height={225} />
+      <p className="mt-2 text-center text-sm text-mono-500">{s.count} vouchers</p>
+      <p className="mt-1 text-center text-xs text-mono-400">1 of {HELD.length} · swipe for the next</p>
+    </div>
+  )
+}
+
 // ── Today's screen, for comparison ─────────────────────────────────────────
 
 function CurrentScreen() {
@@ -553,6 +691,11 @@ function CurrentScreen() {
 
 const CONCEPTS = {
   current: { label: 'Today', render: () => <CurrentScreen /> },
+  'home-today': { label: 'Home today', render: () => <CurrentHome /> },
+  home: {
+    label: 'Home · pile',
+    render: (open?: string) => <HomeConcept initial={open} query={new URLSearchParams(window.location.search).get('q') ?? undefined} />,
+  },
   wallet: { label: 'A · Wallet', render: (open?: string) => <WalletConcept initial={open} query={new URLSearchParams(window.location.search).get('q') ?? undefined} /> },
   handoff: { label: 'B · Handoff', render: () => <HandoffConcept /> },
   carousel: { label: 'C · Carousel', render: () => <CarouselConcept /> },
@@ -588,7 +731,7 @@ export function SendPickerLab() {
         </nav>
       )}
       <div className="mx-auto max-w-md p-5" key={v}>
-        {v === 'wallet' ? CONCEPTS.wallet.render(params.get('open') ?? undefined) : CONCEPTS[v].render()}
+        {v === 'wallet' || v === 'home' ? CONCEPTS[v].render(params.get('open') ?? undefined) : CONCEPTS[v].render()}
       </div>
     </div>
   )
