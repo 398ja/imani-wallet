@@ -26,6 +26,7 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 
 import { chromium, type Browser } from '@playwright/test'
+import { loginWithKey } from '../lib/login'
 
 import { serve } from '../lib/serve'
 import { capture, restore, countRecords, type Snapshot } from '../lib/snapshot'
@@ -53,11 +54,7 @@ async function readState(browser: Browser, url: string, seed?: Snapshot, nsec?: 
       // Log in the way a customer does, so the state captured is state the
       // wallet actually writes rather than anything invented here.
       await page.goto(`${url}/onboarding`, { waitUntil: 'domcontentloaded' })
-      await page.getByRole('button', { name: 'Log in' }).click()
-      await page.getByPlaceholder(/nsec/i).fill(nsec)
-      await page.getByPlaceholder('Choose a passphrase').fill('snapshot-passphrase')
-      await page.getByPlaceholder('Confirm passphrase').fill('snapshot-passphrase')
-      await page.getByRole('button', { name: 'Add key and unlock' }).click()
+      await loginWithKey(page, nsec, 'snapshot-passphrase')
       await page
         .waitForFunction(() => /Total balance|Scan/.test(document.body.innerText), undefined, {
           timeout: 90_000,

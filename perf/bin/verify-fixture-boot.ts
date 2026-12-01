@@ -29,6 +29,7 @@ import { mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { chromium } from '@playwright/test'
+import { loginWithKey } from '../lib/login'
 
 import { serve } from '../lib/serve'
 import { capture, restore, countRecords, type Snapshot } from '../lib/snapshot'
@@ -67,11 +68,7 @@ async function main() {
     const source = await browser.newContext()
     const sourcePage = await source.newPage()
     await sourcePage.goto(`${site.url}/onboarding`, { waitUntil: 'domcontentloaded' })
-    await sourcePage.getByRole('button', { name: 'Log in' }).click()
-    await sourcePage.getByPlaceholder(/nsec/i).fill(nsec)
-    await sourcePage.getByPlaceholder('Choose a passphrase').fill(PASSPHRASE)
-    await sourcePage.getByPlaceholder('Confirm passphrase').fill(PASSPHRASE)
-    await sourcePage.getByRole('button', { name: 'Add key and unlock' }).click()
+    await loginWithKey(sourcePage, nsec, PASSPHRASE)
     await sourcePage
       .waitForFunction(() => /Total balance|Scan/.test(document.body.innerText), undefined, {
         timeout: 90_000,
