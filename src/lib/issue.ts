@@ -591,6 +591,17 @@ async function waitForExpiry(voucher: IssuedVoucher): Promise<IssuedVoucher> {
 }
 
 /**
+ * Waits between attempts to DM a minted coupon. A 502/503/504 from
+ * /api/v1/dm/tokens/send means the gift wrap is NOT on the wire (zero relays
+ * acked, gateway-customer#6) and the issuance was not committed, so sending again
+ * is safe; a duplicate wrap carries the same proofs and the receiver dedupes.
+ * Market day 2026-11-30 at 200 customers lost 7 minted coupons to one-shot
+ * delivery during a relay hiccup at the ramp peak.
+ */
+export const DELIVER_RETRY_DELAYS_MS = [1_000, 2_000, 4_000]
+const RETRYABLE_DELIVERY_STATUS = new Set([502, 503, 504])
+
+/**
  * Hand the coupon to the customer as a NIP-17 gift-wrapped DM.
  *
  * The GATEWAY does the wrapping, not this code. TokenDmTransferAdapter builds
@@ -605,7 +616,7 @@ async function deliver(
   voucher: IssuedVoucher,
   params: IssueParams,
 ): Promise<{ event_id?: string; eventId?: string }> {
-  const response = await signedFetch('/api/v1/dm/tokens/send', 'POST', {
+  const body = {
     recipient_pubkey: params.recipientPubkey,
     token: voucher.token,
     memo: voucher.memo ?? params.memo,
@@ -627,7 +638,14 @@ async function deliver(
     expires_at: toEpochSeconds(voucher.expires_at),
     // The gateway-reachable url, NOT the browser's — see INTERNAL_RELAY_URL.
     relay_urls: [INTERNAL_RELAY_URL],
-  })
+  }
+
+  let response = await signedFetch('/api/v1/dm/tokens/send', 'POST', body)
+  for (const delay of DELIVER_RETRY_DELAYS_MS) {
+    if (response.ok || !RETRYABLE_DELIVERY_STATUS.has(response.status)) break
+    await sleep(delay)
+    response = await signedFetch('/api/v1/dm/tokens/send', 'POST', body)
+  }
 
   if (!response.ok) {
     throw new Error(
