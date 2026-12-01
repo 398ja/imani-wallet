@@ -67,6 +67,13 @@ export const NO_EXPIRY = 'No expiry'
 export const expiredOn = (date: string) => `Expired on ${date}`
 export const expiredShort = (date: string) => `Expired ${date}`
 export const COPY_ID = 'Copy voucher id'
+/**
+ * The raw drawer's two voucher ids (ADR 0021). The voucher id is the issuance UUID the stall and
+ * support see. The token fingerprint is the wallet's own `sha256(token)` row key, never called a
+ * voucher id.
+ */
+export const RAW_TOKEN_FINGERPRINT = 'Token fingerprint'
+export const RAW_VOUCHER_ID = 'Voucher id'
 export const COPIED = 'Copied'
 export const SHOW_DETAILS = 'Show details'
 export const HIDE_DETAILS = 'Hide details'

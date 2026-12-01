@@ -18,11 +18,13 @@ afterEach(cleanup)
 
 const DAY = 86_400_000
 const NOW = Date.UTC(2026, 10, 26, 12)
+/** The issuance UUID the stall minted (ADR 0021): what the row shows and copies. */
+const VOUCHER_UUID = '0b9f1f5e-6c3c-4f43-9a63-2f1d6b2f8a10'
 
 function row(over: Partial<VoucherRow> & Record<string, unknown> = {}): VoucherRow {
   return {
     token_id: 'tok-' + 'f'.repeat(60),
-    voucher_id: 'issuance-id-should-stay-hidden',
+    voucher_id: VOUCHER_UUID,
     token: 'cashuBsecret',
     amount: 250,
     face_value: 1250,
@@ -82,7 +84,23 @@ describe('a voucher row', () => {
     expect(text).toContain(`${formatDate(r.expires_at)} · in 40 days`)
     expect(within(panel).getByText('Ready to use')).toBeTruthy()
     expect(text).toContain('Cashlink')
-    expect(within(panel).getByTitle(r.token_id).textContent).toBe(r.token_id)
+    expect(text).toContain('Voucher id')
+    expect(within(panel).getByTitle(VOUCHER_UUID).textContent).toBe(VOUCHER_UUID)
+    // The token fingerprint is the wallet's row key, never shown as the voucher's id.
+    expect(text.includes(r.token_id)).toBe(false)
+  })
+
+  it('a row with no voucher_id (legacy, plain ecash) shows no id row, not the fingerprint', () => {
+    for (const over of [{ voucher_id: undefined }, { voucher_id: '' }]) {
+      cleanup()
+      const r = row(over)
+      draw(r)
+      fireEvent.click(screen.getByRole('button', { name: /€12\.50/ }))
+      const text = screen.getByRole('region').textContent ?? ''
+      expect(text).not.toContain('Voucher id')
+      expect(text.includes(r.token_id)).toBe(false)
+      expect(screen.queryByRole('button', { name: 'Copy voucher id' })).toBeNull()
+    }
   })
 
   it('shows none of the old detail screen\'s support facts', () => {
@@ -96,7 +114,7 @@ describe('a voucher row', () => {
       'ledger',
       'Issuance',
       'per sat',
-      r.voucher_id,
+      r.token_id,
       'Merchant',
       'Face decimals',
       'Updated',
@@ -119,10 +137,11 @@ describe('a voucher row', () => {
     draw(r)
     fireEvent.click(screen.getByRole('button', { name: /€12\.50/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Copy voucher id' }))
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(r.token_id))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(VOUCHER_UUID))
+    expect(writeText).not.toHaveBeenCalledWith(r.token_id)
     await screen.findByText('Copied')
     // Truncated on screen, never cut in what is copied.
-    expect(screen.getByTitle(r.token_id).className).toContain('truncate')
+    expect(screen.getByTitle(VOUCHER_UUID).className).toContain('truncate')
   })
 
   it('keeps expired, spent and pending visually distinct, in words and not colour alone', () => {
