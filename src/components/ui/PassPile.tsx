@@ -41,7 +41,7 @@ export interface PileItem {
   expiring?: ExpiryState
 }
 
-const OPEN_H = 196
+export const OPEN_H = 196
 const CARD_H = 150
 const SCROLL_AFTER = 4
 
@@ -71,8 +71,8 @@ export function FindField({ query, onQuery, count }: { query: string; onQuery: (
   )
 }
 
-/** One card of the pile, branded from the stall's own profile. */
-function PileCard({ item, height }: { item: PileItem; height: number }) {
+/** One card of the pile, branded from the stall's own profile. The stall page shows the same card. */
+export function PileCard({ item, height }: { item: PileItem; height: number }) {
   const { branding, loading } = useBranding(item.pubkey)
   const name = branding?.organizationName || item.fallbackName || UNKNOWN_STALL
   const fg = branding?.foregroundColor || DEFAULT_FOREGROUND_COLOR
