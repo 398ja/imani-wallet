@@ -14,7 +14,7 @@
  *  - prefers-reduced-motion swaps every slide for a cross-fade
  */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowRight, BadgeCheck, ChevronRight, Clock, X } from 'lucide-react'
+import { ArrowRight, BadgeCheck, ChevronRight, Clock, Search, X } from 'lucide-react'
 
 import { Avatar } from '../../components/ui/Avatar'
 import { printShadow } from '../../lib/printShadow'
@@ -103,6 +103,33 @@ const STALLS: Stall[] = [
     count: 4,
   },
 ]
+
+/** Six more, for the "ten stalls" question: ?n=10. */
+const MORE: Stall[] = (
+  [
+    ['tidewater', 'Tidewater Fish Co.', '@tidewater', '#0f4c5c', '#e0f4f7', 'T', ['#7cc6d6', '#0f4c5c', '#e0f4f7', 'waves'], '€31.20', 31.2, 2],
+    ['mama', "Mama Ngozi's Kitchen", '@mamangozi', '#8c2f1b', '#ffe3c2', 'M', ['#ffb37a', '#b3412a', '#7a1f10', 'sun'], '€8.75', 8.75, 1],
+    ['olive', 'Olive & Thyme Deli', '@olivethyme', '#55602a', '#eef0d8', 'O', ['#c9d29b', '#6b7a35', '#3f4a1c', 'hills'], '€15.00', 15, 3],
+    ['volt', 'Volt Bike Repair', '@voltbikes', '#111111', '#f5e600', 'V', ['#3a3a3a', '#0d0d0d', '#f5e600', 'grid'], '€40.00', 40, 1],
+    ['bloom', 'Bloom Flower Stand', '@bloomflowers', '#c2417a', '#fff0f6', 'B', ['#ffc2dc', '#d9568f', '#9e2a5e', 'waves'], '€6.50', 6.5, 2],
+    ['accra', 'Accra Beads', '@accrabeads', '#6a3fa0', '#ffd86b', 'A', ['#b79be0', '#4b2a7a', '#ffd86b', 'grid'], '₦7,500', 7500, 1],
+  ] as const
+).map(([key, name, handle, lbg, lfg, g, [a, b, c, shape], amount, figure, count]) => ({
+  key,
+  name,
+  handle,
+  logo: face(lbg, lfg, g),
+  banner: art(a, b, c, shape),
+  fg: 'rgb(255,255,255)',
+  amount,
+  figure,
+  currency: amount[0],
+  count,
+}))
+
+const LAB_N = Number(new URLSearchParams(window.location.search).get('n') ?? 4)
+/** ?n picks how many stalls the wallet holds (1 to 10). */
+const HELD: Stall[] = [...STALLS, ...MORE].slice(0, Math.max(1, Math.min(10, LAB_N)))
 
 const RECIPIENT = {
   name: 'Amara Okafor',
@@ -253,11 +280,24 @@ function MiniPass({ stall, height, children, hideAmount }: { stall: Stall; heigh
   top, the rest sink out of the way, and the amount is asked for right on the card. Picking
   and amount become one step, and the voucher you are spending never leaves the screen.
 */
-function WalletConcept({ initial }: { initial?: string }) {
+function WalletConcept({ initial, query: initialQuery }: { initial?: string; query?: string }) {
   const [open, setOpen] = useState<string | null>(initial ?? null)
   const [amount, setAmount] = useState('')
-  const BAND = 74
+  const [query, setQuery] = useState(initialQuery ?? '')
+  /*
+    Scaling to many stalls, the way Apple Wallet does: the bands tighten as the stack grows
+    (74px for a few, 56px at eight or more, which still fits the avatar, name and balance), so
+    ten stalls fit one phone screen. Past six, a find field appears, and the stalls with a
+    coupon about to expire lead, because those are the ones worth spending first.
+  */
+  const many = HELD.length > 6
+  const BAND = HELD.length <= 4 ? 74 : HELD.length <= 7 ? 64 : 56
   const OPEN_H = 196
+  const q = query.trim().toLowerCase()
+  const STALLS = [...HELD]
+    .sort((a, b) => Number(!!b.expiring) - Number(!!a.expiring))
+    // Word starts, not substrings: "b" finds Bridge and Bloom, not every name with a b in it.
+    .filter((s) => !q || `${s.name} ${s.handle.slice(1)}`.toLowerCase().split(/[^a-z0-9]+/).some((w) => w.startsWith(q)))
   const openIndex = open ? STALLS.findIndex((s) => s.key === open) : -1
 
   return (
@@ -283,9 +323,22 @@ function WalletConcept({ initial }: { initial?: string }) {
         )}
       </div>
 
+      {many && !open && (
+        <label className="mb-4 flex items-center gap-2 rounded-xl bg-mono-200/60 px-3 py-2 dark:bg-mono-800">
+          <Search className="h-4 w-4 text-mono-500" aria-hidden />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={`Find among ${HELD.length} stalls`}
+            className="w-full bg-transparent text-[15px] text-mono-900 outline-none placeholder:text-mono-500 dark:text-mono-50"
+          />
+        </label>
+      )}
+      {STALLS.length === 0 && <p className="py-10 text-center text-sm text-mono-500">No stall matches “{query}”.</p>}
+
       <div
         className="spring relative transition-[height]"
-        style={{ height: open ? OPEN_H + 24 : BAND * (STALLS.length - 1) + 150 }}
+        style={{ height: open ? OPEN_H + 24 : STALLS.length ? BAND * (STALLS.length - 1) + 150 : 0 }}
       >
         {STALLS.map((stall, i) => {
           const isOpen = stall.key === open
@@ -343,12 +396,12 @@ function WalletConcept({ initial }: { initial?: string }) {
   are the ones worth spending first.
 */
 function HandoffConcept() {
-  const ordered = [...STALLS].sort((a, b) => Number(!!b.expiring) - Number(!!a.expiring))
+  const ordered = [...HELD].sort((a, b) => Number(!!b.expiring) - Number(!!a.expiring))
   return (
     <div>
       <div className="mb-8 flex items-center justify-center gap-3 pt-2">
         <div className="flex -space-x-3">
-          {STALLS.slice(0, 3).map((s) => (
+          {HELD.slice(0, 3).map((s) => (
             <Avatar key={s.key} src={s.logo} name={s.name} size="md" framed />
           ))}
         </div>
@@ -418,13 +471,13 @@ function CarouselConcept() {
     if (!el) return
     const onScroll = () => {
       const w = el.firstElementChild?.getBoundingClientRect().width ?? 1
-      setActive(Math.max(0, Math.min(STALLS.length - 1, Math.round(el.scrollLeft / (w + 12)))))
+      setActive(Math.max(0, Math.min(HELD.length - 1, Math.round(el.scrollLeft / (w + 12)))))
     }
     el.addEventListener('scroll', onScroll, { passive: true })
     return () => el.removeEventListener('scroll', onScroll)
   }, [])
 
-  const stall = STALLS[active]
+  const stall = HELD[active]
   return (
     <div>
       <div className="mb-6 flex items-center justify-between">
@@ -433,7 +486,7 @@ function CarouselConcept() {
       <h2 className="mb-4 text-[22px] font-semibold tracking-tight text-mono-900 dark:text-mono-50">Pay with</h2>
 
       <div ref={track} className="snap-x -mx-5 flex gap-3 overflow-x-auto px-[11%] pb-2">
-        {STALLS.map((s, i) => (
+        {HELD.map((s, i) => (
           <div
             key={s.key}
             className="snap-center spring w-[78%] shrink-0 transition-[transform,opacity]"
@@ -454,7 +507,7 @@ function CarouselConcept() {
       </div>
 
       <div className="mt-3 mb-8 flex justify-center gap-1.5" aria-hidden>
-        {STALLS.map((s, i) => (
+        {HELD.map((s, i) => (
           <span
             key={s.key}
             className="spring h-1.5 rounded-full bg-mono-900 transition-[width,opacity] dark:bg-mono-50"
@@ -479,7 +532,7 @@ function CurrentScreen() {
       <h1 className="text-2xl font-semibold text-mono-900 dark:text-mono-50">Which voucher?</h1>
       <p className="mb-6 text-sm text-mono-500">Send to {RECIPIENT.name}</p>
       <div className="space-y-2">
-        {STALLS.map((s) => (
+        {HELD.map((s) => (
           <div key={s.key} className="flex items-center justify-between rounded-2xl bg-white p-4 dark:bg-mono-900">
             <div className="min-w-0">
               <p className="truncate font-medium text-mono-900 dark:text-mono-50">{s.name}</p>
@@ -500,7 +553,7 @@ function CurrentScreen() {
 
 const CONCEPTS = {
   current: { label: 'Today', render: () => <CurrentScreen /> },
-  wallet: { label: 'A · Wallet', render: (open?: string) => <WalletConcept initial={open} /> },
+  wallet: { label: 'A · Wallet', render: (open?: string) => <WalletConcept initial={open} query={new URLSearchParams(window.location.search).get('q') ?? undefined} /> },
   handoff: { label: 'B · Handoff', render: () => <HandoffConcept /> },
   carousel: { label: 'C · Carousel', render: () => <CarouselConcept /> },
 } as const
