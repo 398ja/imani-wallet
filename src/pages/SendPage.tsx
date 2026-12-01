@@ -18,6 +18,7 @@ import {
   Centered,
   IdentityInline,
 } from '../components/ui'
+import { SwipeToConfirm } from '../components/ui/SwipeToConfirm'
 import { ScanRecipient } from '../components/ScanRecipient'
 import { SendByLinkOption } from './SendLinkPage'
 import { SwapBackOffer } from '../components/SwapBackOffer'
@@ -463,11 +464,13 @@ export function SendPage({ pubkey }: { pubkey: string }) {
         {stallBlocked && status.step !== 'failed' && stallNote && <Alert>{stallNote}</Alert>}
 
         <div className="space-y-2">
-          <Button
-            size="lg"
-            className="w-full"
-            disabled={status.step === 'sending' || status.step === 'unconfirmed' || stallBlocked}
-            onClick={async () => {
+          <SwipeToConfirm
+            label={asMerchant ? 'Pay' : 'Send'}
+            busy={status.step === 'sending'}
+            busyLabel="Sending…"
+            prompt={status.step === 'unconfirmed' ? 'Still going through' : undefined}
+            disabled={status.step === 'unconfirmed' || stallBlocked}
+            onConfirm={async () => {
               setStatus({ step: 'sending' })
               setProgress(null)
               try {
@@ -515,15 +518,7 @@ export function SendPage({ pubkey }: { pubkey: string }) {
                 }
               }
             }}
-          >
-            {status.step === 'sending'
-              ? 'Sending…'
-              : status.step === 'unconfirmed'
-                ? 'Still going through'
-                : asMerchant
-                  ? 'Pay'
-                  : 'Send'}
-          </Button>
+          />
           <Button
             variant="ghost"
             className="w-full"

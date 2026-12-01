@@ -4,6 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Copy, ExternalLink, Globe } from 'lucide-react'
 
 import { Alert, AmountEntry, BackLink, Button, Centered, DetailRow, IdentityInline, Notice, PageHeader, Panel, Screen } from '../components/ui'
+import { SwipeToConfirm } from '../components/ui/SwipeToConfirm'
 import { humanName } from '../lib/identity'
 import { getTransactionRow, listVouchers } from '../lib/wallet'
 import { toMerchants } from '../lib/merchants'
@@ -454,9 +455,14 @@ function AmountScreen({ pubkey, stall, deps }: { pubkey: string; stall: string; 
             {NOT_IN_PLAN_TEXT}
           </p>
         )}
-        <Button size="lg" className="w-full" aria-describedby={notInPlan ? 'online-not-in-plan' : undefined} disabled={notInPlan || !plan.plan || busy !== false || !offered.includes(days as 1 | 7 | 30)} onClick={() => void onGet()}>
-          {busy === 'splitting' ? 'Splitting your voucher…' : busy ? 'Making your code…' : 'Get code'}
-        </Button>
+        <SwipeToConfirm
+          label="Get code"
+          aria-describedby={notInPlan ? 'online-not-in-plan' : undefined}
+          busy={busy !== false}
+          busyLabel={busy === 'splitting' ? 'Splitting your voucher…' : 'Making your code…'}
+          disabled={notInPlan || !plan.plan || !offered.includes(days as 1 | 7 | 30)}
+          onConfirm={() => void onGet()}
+        />
         {busy && (
           <p className="text-center text-xs text-mono-400" role="status" aria-live="polite">
             This takes a few seconds. Do not close this screen.

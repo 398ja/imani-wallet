@@ -13,6 +13,7 @@ import {
   AmountEntry,
   IdentityInline,
 } from '../components/ui'
+import { SwipeToConfirm } from '../components/ui/SwipeToConfirm'
 import { ScanRecipient } from '../components/ScanRecipient'
 import type { Actor } from '../lib/actor'
 import type { TerminalSession } from '../lib/terminalSession'
@@ -420,14 +421,13 @@ function IssueForm({
           disabled={busy}
         />
 
-        <Button
-          size="lg"
-          className="w-full"
-          disabled={busy || minor === null || validity === null}
-          onClick={submit}
-        >
-          {stage ? STAGE_LABEL[stage] : 'Send voucher'}
-        </Button>
+        <SwipeToConfirm
+          label="Send voucher"
+          busy={busy}
+          busyLabel={stage ? STAGE_LABEL[stage] : 'Sending…'}
+          disabled={minor === null || validity === null}
+          onConfirm={submit}
+        />
 
         {busy && (
           <p className="text-center text-xs text-mono-400" role="status" aria-live="polite">

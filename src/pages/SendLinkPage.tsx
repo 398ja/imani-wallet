@@ -5,6 +5,7 @@ import type { Voucher } from '@imani/voucher-send'
 import type { VoucherRow } from '@imani/wallet-storage'
 
 import { Alert, AmountEntry, BackLink, Button, Centered, Input, Notice, PageHeader, Panel, Screen } from '../components/ui'
+import { SwipeToConfirm } from '../components/ui/SwipeToConfirm'
 import { ClaimLinkPanel } from '../components/CashbackClaimLink'
 import { formatFace, parseAmountToMinor, formatDate } from '../lib/format'
 import { roundedOnceTotal, roundingShortfallNote, spendableTotal } from '../lib/couponTotals'
@@ -298,11 +299,13 @@ export function SendLinkPage({ pubkey }: { pubkey: string }) {
         </p>
         {(status.step === 'failed' || status.step === 'unconfirmed') && <Alert>{status.message}</Alert>}
         <div className="space-y-2">
-          <Button
-            size="lg"
-            className="w-full"
-            disabled={status.step === 'sending' || status.step === 'unconfirmed'}
-            onClick={async () => {
+          <SwipeToConfirm
+            label="Make Cashlink"
+            busy={status.step === 'sending'}
+            busyLabel="Making the Cashlink…"
+            prompt={status.step === 'unconfirmed' ? 'Still going through' : undefined}
+            disabled={status.step === 'unconfirmed'}
+            onConfirm={async () => {
               setStatus({ step: 'sending' })
               try {
                 const out = await sendGift({
@@ -332,9 +335,7 @@ export function SendLinkPage({ pubkey }: { pubkey: string }) {
                 }
               }
             }}
-          >
-            {status.step === 'sending' ? 'Making the Cashlink…' : status.step === 'unconfirmed' ? 'Still going through' : 'Make Cashlink'}
-          </Button>
+          />
           <Button
             variant="ghost"
             className="w-full"
