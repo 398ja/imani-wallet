@@ -2,6 +2,29 @@ import type { MerchantGroup } from '@imani/voucher-send'
 import { toEpochMs as sharedToEpochMs } from '@imani/wallet-core'
 
 /**
+ * Intl formatters, built once per set of options. Constructing one costs tens of microseconds
+ * (locale negotiation), and the home screen formats a date for every held coupon on every render.
+ * The locale is the runtime default, which does not change under a running page. A constructor
+ * that throws (an unknown currency) is not cached, so the caller's fallback still runs.
+ */
+const numberFormats = new Map<string, Intl.NumberFormat>()
+const dateFormats = new Map<string, Intl.DateTimeFormat>()
+
+function numberFormat(options: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
+  const key = JSON.stringify(options)
+  let f = numberFormats.get(key)
+  if (!f) numberFormats.set(key, (f = new Intl.NumberFormat(undefined, options)))
+  return f
+}
+
+function dateFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify(options)
+  let f = dateFormats.get(key)
+  if (!f) dateFormats.set(key, (f = new Intl.DateTimeFormat(undefined, options)))
+  return f
+}
+
+/**
  * Render a face value in its own unit and decimals.
  *
  * Face values are minor units (cents), and `decimals` varies per merchant group
@@ -16,7 +39,7 @@ export function formatFace(
   const value = minorUnits / 10 ** decimals
 
   try {
-    return new Intl.NumberFormat(undefined, {
+    return numberFormat({
       style: 'currency',
       currency: unit,
       minimumFractionDigits: decimals,
@@ -40,7 +63,7 @@ export function formatFace(
  */
 export function formatSats(sats: number | undefined | null): string {
   if (sats === undefined || sats === null || !Number.isFinite(sats)) return ''
-  return new Intl.NumberFormat(undefined).format(Math.floor(sats))
+  return numberFormat().format(Math.floor(sats))
 }
 
 /**
@@ -123,16 +146,21 @@ function resolveDecimals(unit: string | undefined | null, fallback: number): num
   if (!normalised) return fallback
   const alias = nonIsoDecimals(normalised)
   if (alias !== undefined) return alias
+  const known = isoDecimals.get(normalised)
+  if (known !== undefined) return known ?? fallback
   try {
-    return (
-      new Intl.NumberFormat(undefined, { style: 'currency', currency: normalised })
-        .resolvedOptions().maximumFractionDigits ?? fallback
-    )
+    const digits = numberFormat({ style: 'currency', currency: normalised }).resolvedOptions().maximumFractionDigits
+    isoDecimals.set(normalised, digits ?? null)
+    return digits ?? fallback
   } catch {
     // Not an ISO code — a merchant's own unit. The fallback is the best answer.
+    isoDecimals.set(normalised, null)
     return fallback
   }
 }
+
+/** What `Intl` says per unit (null: no answer, so the caller's fallback), asked once each. */
+const isoDecimals = new Map<string, number | null>()
 
 /**
  * How many decimals to DISPLAY a stored voucher row with.
@@ -295,7 +323,7 @@ export function formatDate(value: number | string | undefined | null): string {
   const ms = toEpochMs(value)
   if (ms === undefined) return ''
 
-  return new Intl.DateTimeFormat(undefined, {
+  return dateFormat({
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -308,5 +336,5 @@ export function formatDate(value: number | string | undefined | null): string {
 export function formatDay(value: number | string | undefined | null): string {
   const ms = toEpochMs(value)
   if (ms === undefined) return ''
-  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ms))
+  return dateFormat({ day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ms))
 }
