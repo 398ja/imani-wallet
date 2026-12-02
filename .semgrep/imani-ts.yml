@@ -50,11 +50,17 @@ rules:
         - "*.test.tsx"
         - "*.spec.ts"
         - "**/examples/**"
+    # Constant propagation would turn `w.varint(R_VERSION, 1)` (R_VERSION = 1) into `f(1, 1)`.
+    options:
+      constant_propagation: false
     patterns:
       - pattern-either:
           - pattern: $X.$F === $X.$F
           - pattern: $X.$F !== $X.$F
           - pattern: $F($ARG, $ARG)
+      # `p.then(h, h)` runs the same handler on success and failure: the serialising-queue idiom,
+      # not an authorization check.
+      - pattern-not: $P.then($H, $H)
 
   # ---------------------------------------------------------------------------
   # IW-05 / IW-06 — security decisions must not read caller-supplied values.
@@ -83,10 +89,15 @@ rules:
       - pattern-either:
           - pattern: const $NOW = Number($B.now ?? ...)
           - pattern: const $NOW = $B.now ?? ...
-          - pattern: const $NOW = $BODY.now
+          - pattern: const $NOW = $B.now
       - metavariable-regex:
           metavariable: $NOW
           regex: "^(now|currentTime|timestamp|asOf)$"
+      # Only a value that crossed the network. `opts.now` / `deps.now` / `ports.now` is an
+      # injected clock assembled by the in-process caller (the same reason packages/** is out).
+      - metavariable-regex:
+          metavariable: $B
+          regex: "(^|\\.)(b|body|req|request|payload|params|query|input|json|msg|message)$"
 
   # ---------------------------------------------------------------------------
   # IW-11 — a relay or upstream URL must be TLS, and must not have a working default.
@@ -114,6 +125,8 @@ rules:
         # ws://localhost by definition, and the withholding risk this rule describes is about a
         # SERVICE whose answers others rely on, not a script an engineer runs themselves.
         - "scripts/**"
+        # k6 load scripts run by an engineer against the compose stack, same reasoning as scripts/.
+        - "loadtest/**"
         - "**/examples/**"
     # Websocket schemes only. Intra-network http:// to a container name on a compose network is
     # a different question with a different answer: that hop does not carry attestations whose
@@ -165,6 +178,16 @@ rules:
       owasp: "A01:2021 Broken Access Control"
       finding: IW-15
       confidence: LOW
+    paths:
+      exclude:
+        - "*__tests__*"
+        - "*.test.ts"
+        - "*.spec.ts"
     patterns:
       - pattern: |
           $F({ ..., role: $STORED.role, ... }, ...)
+      # A stored/persisted record. A token whose signature is checked alongside (receipts/checks.ts)
+      # or a credential being SIGNED by the stall (terminalMint.ts) is the authority itself.
+      - metavariable-regex:
+          metavariable: $STORED
+          regex: "(?i)(stored|saved|local|cached|persisted|record|row)"

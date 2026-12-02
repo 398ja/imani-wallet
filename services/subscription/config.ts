@@ -79,6 +79,10 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): SubscriptionCo
     walletUrl: need('SUBSCRIPTION_WALLET_URL').replace(/\/+$/, ''),
     walletPublicUrl: env.SUBSCRIPTION_WALLET_PUBLIC_URL?.trim().replace(/\/+$/, '') || undefined,
     edgeSecret: need('EDGE_SECRET'),
+    // The docker-DNS relay the gateway publishes to from inside the compose network, the same
+    // intra-network hop as INTERNAL_RELAY_URL in src/lib/relay.ts. TLS for it belongs to the
+    // deployment, which sets INTERNAL_RELAY_URL. Not the browser- or merchant-facing relay.
+    // nosemgrep: imani-cleartext-relay-default
     internalRelay: env.INTERNAL_RELAY_URL?.trim() || 'ws://nostr-relay:7777',
     sellerNsec: need('IMANI_SUBSCRIPTIONS_SELLER_NSEC'),
     stripeSecretKey: need('STRIPE_SECRET_KEY'),

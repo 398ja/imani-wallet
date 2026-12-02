@@ -108,6 +108,8 @@ export function normalizeRow(row: TerminalRecord): TerminalRecord {
   const byId = new Map<string, TerminalCredentialEntry>()
   for (const c of row.credentials ?? []) {
     const prior = byId.get(c.voucherId)
+    // A first sighting merges the entry with itself to normalise it. No check is being made.
+    // nosemgrep: imani-self-comparison-authorization
     byId.set(c.voucherId, prior ? mergeCredential(prior, clean({ ...c })) : mergeCredential(c, c))
   }
   let revokedAt = row.revokedAt
