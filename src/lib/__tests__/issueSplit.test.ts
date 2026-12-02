@@ -29,6 +29,8 @@ const PART_VALUE = 20000
 
 /** Voucher ids whose delivery should fail, for the partial-failure tests. */
 const failDeliveryFor = new Set<string>()
+/** Voucher ids whose FIRST delivery answers 503 (gift wrap not on the wire), then succeeds. */
+const retryOnceFor = new Set<string>()
 /** Voucher ids that never finish minting. */
 const stallMintFor = new Set<string>()
 /** When true, the create response returns quote-backed parts with no token yet. */
@@ -122,6 +124,9 @@ vi.mock('../nip98', () => ({
       if (failDeliveryFor.has(id)) {
         return { ok: false, status: 500, text: async () => 'relay unreachable' }
       }
+      if (retryOnceFor.delete(id)) {
+        return { ok: false, status: 503, json: async () => ({}), text: async () => '' }
+      }
       return { ok: true, json: async () => ({ event_id: `evt-${id}` }), text: async () => '' }
     }
 
@@ -177,6 +182,7 @@ beforeEach(() => {
   bodies.length = 0
   transactions.length = 0
   failDeliveryFor.clear()
+  retryOnceFor.clear()
   stallMintFor.clear()
   valueField = 'face_value'
   createPending = false
@@ -437,5 +443,117 @@ describe('when a split sale fails halfway', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+/**
+ * A split sale is declared as ONE payment (#94, imani-gateway-core#239).
+ *
+ * Before this, each part went out with no bundle fields, so the customer's
+ * wallet announced N unrelated vouchers and their lock screen ended on one
+ * part's amount ("£200.00" for a £1000.00 sale). The customer send saga always
+ * declared its bundles; Sell did not.
+ */
+describe('a split sale declares itself as one payment', () => {
+  const sends = () => bodies.filter((b) => 'token' in b && 'recipient_pubkey' in b)
+
+  it('gives every part the same bundle id, the sale total and the part count', async () => {
+    // Act
+    await issueAndDeliver(params)
+
+    // Assert
+    const parts = sends()
+    expect(parts).toHaveLength(PARTS.length)
+    const ids = new Set(parts.map((b) => b.bundle_id))
+    expect(ids.size).toBe(1)
+    const [id] = [...ids]
+    expect(id).toMatch(/^[0-9a-f]{32}$/)
+    for (const b of parts) {
+      expect(b.bundle_total).toBe(params.faceValueMinor)
+      expect(b.bundle_part_count).toBe(PARTS.length)
+      expect(b.bundle_attempt).toBe(0)
+    }
+  })
+
+  it('numbers the parts in delivery order, in the send saga part-id format', async () => {
+    // Act
+    await issueAndDeliver(params)
+
+    // Assert
+    const parts = sends()
+    parts.forEach((b, i) => {
+      expect(b.bundle_part_index).toBe(i)
+      expect(b.bundle_part_id).toBe(`${String(b.bundle_id)}:${i}`)
+    })
+  })
+
+  it('uses a fresh bundle id for each sale', async () => {
+    // Act
+    await issueAndDeliver(params)
+    const first = sends()[0].bundle_id
+    bodies.length = 0
+    await issueAndDeliver(params)
+
+    // Assert
+    expect(sends()[0].bundle_id).not.toBe(first)
+  })
+
+  it('resends the same declaration when a delivery is retried', async () => {
+    // Arrange: v2's first delivery answers 503, so it is sent again
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 50 })
+    retryOnceFor.add('v2')
+
+    try {
+      // Act
+      await issueAndDeliver(params)
+    } finally {
+      vi.useRealTimers()
+    }
+
+    // Assert: two bodies for v2, carrying the same bundle and index
+    const v2 = sends().filter((b) => b.voucher_id === 'v2')
+    expect(v2).toHaveLength(2)
+    expect(v2[1].bundle_id).toBe(v2[0].bundle_id)
+    expect(v2[1].bundle_part_index).toBe(1)
+    expect(v2[0].bundle_part_index).toBe(1)
+  })
+
+  it('keeps a part\'s index when an earlier part fails, so the gap is visible', async () => {
+    // Arrange
+    failDeliveryFor.add('v3')
+
+    // Act
+    await expect(issueAndDeliver(params)).rejects.toThrow()
+
+    // Assert: v1, v2 went out as parts 0 and 1 of 5; nothing claims v3 arrived
+    const parts = sends()
+    expect(parts.map((b) => b.bundle_part_index)).toEqual([0, 1, 2])
+    expect(parts.every((b) => b.bundle_part_count === PARTS.length)).toBe(true)
+  })
+})
+
+describe('saleBundle', () => {
+  it('declares nothing for a single coupon', async () => {
+    // Arrange
+    const { saleBundle, bundleFields } = await import('../issue')
+
+    // Act
+    const bundle = saleBundle(1, params)
+
+    // Assert
+    expect(bundle).toBeNull()
+    expect(bundleFields(bundle, 0)).toEqual({})
+  })
+
+  it('declares the sale total and count for two or more', async () => {
+    // Arrange
+    const { saleBundle } = await import('../issue')
+
+    // Act
+    const bundle = saleBundle(2, { ...params, faceValueMinor: 600 })
+
+    // Assert
+    expect(bundle).toMatchObject({ total: 600, count: 2 })
+    expect(bundle?.bundleId).toMatch(/^[0-9a-f]{32}$/)
   })
 })
