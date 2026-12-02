@@ -45,6 +45,19 @@ export const OPEN_H = 196
 const CARD_H = 150
 const SCROLL_AFTER = 4
 
+/*
+ * The card's lift, three layers. The drop below is what floats the front card off the page.
+ * In a pile, though, every card but the last has its lower edge buried under the next, so
+ * that drop never shows where cards meet. The second layer casts UP onto the card beneath,
+ * a short tight shade along the seam, the way one plastic card shades the next in a real
+ * wallet. The inset hairline catches light on the top edge, so two dark cards (the default
+ * brand colour is near black, and dark mode puts the pile on black) still part visibly. It
+ * rides an overlay of its own because an inset shadow on the card would sit under the banner.
+ * All on the card itself, so it moves, scales and fades with it.
+ */
+const CARD_SHADOW = 'shadow-[0_10px_30px_-12px_rgba(0,0,0,0.45),0_-8px_20px_-6px_rgba(0,0,0,0.45)]'
+const CARD_EDGE = 'shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+
 function bandFor(n: number): number {
   return n <= 4 ? 74 : n <= 7 ? 64 : 56
 }
@@ -80,7 +93,7 @@ export function PileCard({ item, height }: { item: PileItem; height: number }) {
   const soon = item.expiring?.kind === 'live' && item.expiring.tone !== 'calm'
   return (
     <div
-      className="relative isolate overflow-hidden rounded-3xl shadow-[0_10px_30px_-12px_rgba(0,0,0,0.45)]"
+      className={`relative isolate overflow-hidden rounded-3xl ${CARD_SHADOW}`}
       style={{ height, backgroundColor: bg, color: fg, textShadow: printShadow(fg) }}
     >
       {branding?.bannerUrl && (
@@ -113,6 +126,7 @@ export function PileCard({ item, height }: { item: PileItem; height: number }) {
           </span>
         </div>
       </div>
+      <div className={`pointer-events-none absolute inset-0 rounded-3xl ${CARD_EDGE}`} aria-hidden />
     </div>
   )
 }
