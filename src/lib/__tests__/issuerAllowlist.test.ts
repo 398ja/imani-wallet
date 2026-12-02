@@ -87,10 +87,14 @@ describe('what the real tokens say about issuer keys', () => {
 
     const distinct = <T>(xs: T[]) => new Set(xs).size
 
-    // NOT keysets. If the signing key were a property of the keyset, several
-    // keysets would be needed to explain several keys. There is exactly one.
-    expect(distinct(parsed.map((p) => p.keyset))).toBe(1)
-    expect(distinct(parsed.map((p) => p.pub))).toBeGreaterThan(1)
+    // NOT keysets. If the signing key were a property of the keyset, each
+    // keyset would carry exactly one key. One keyset carries several. (Not
+    // "there is one keyset": the mint rotates them, and #646 added a real
+    // token from a second one.)
+    const perKeyset = new Map<string, Set<string>>()
+    for (const p of parsed) perKeyset.set(p.keyset, (perKeyset.get(p.keyset) ?? new Set()).add(p.pub))
+    expect(Math.max(...[...perKeyset.values()].map((s) => s.size))).toBeGreaterThan(1)
+    expect(distinct(parsed.map((p) => p.pub))).toBeGreaterThan(distinct(parsed.map((p) => p.keyset)))
 
     // NOT per-mint. One mint carries more than one key on its own.
     const perMint = new Map<string, Set<string>>()
