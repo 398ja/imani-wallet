@@ -4,6 +4,7 @@ import type { TransactionRow, VoucherRow } from '@imani/wallet-storage'
 import { getWallet, listVouchers, notifyWalletChanged } from './wallet'
 import { legacyApi } from './legacyBridge'
 import { couponsFor, issuerKey, toMerchants, toVoucher, type Merchant } from './merchants'
+import { newBundleId } from './bundleId'
 import { merchantStatus } from './merchant'
 import { getSigner } from './nap'
 import { hasSelfLockedProof } from './selfLockedCoupons'
@@ -2017,18 +2018,6 @@ async function sendPart(
   )
 
   return { sendId, taken }
-}
-
-/**
- * 32 lowercase hex — the width the recipient's parser matches.
- *
- * Not a stylistic choice: dm-poll's `Bundle-Id: /([0-9a-f]{32})/` is what turns
- * several arriving coupons into one receipt, and a bundle id of any other shape
- * simply does not match, leaving the recipient with N unexplained vouchers.
- */
-function newBundleId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 /**
