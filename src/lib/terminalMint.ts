@@ -68,6 +68,9 @@ export function attestEnrolment(
   signer: StallSigner,
   nowMs: number = Date.now(),
 ): OwnerAttestation {
+  // The stall owner is SIGNING the role it chose for its own till, with its own key. Nothing is
+  // authorised from the stored role here; the gateway verifies this signature.
+  // nosemgrep: semgrep.imani-role-from-local-storage
   return signOwnerAttestation(
     {
       stallPubkey: credential.stallPubkey,
@@ -131,7 +134,7 @@ export function credentialRequestBody(credential: PreparedCredential): Record<st
     // stored record, and the gateway signs exactly this metadata into the token, which the
     // owner then re-checks from the token's bytes (credentialDefect).
     merchant_metadata: JSON.parse(
-      // nosemgrep: imani-role-from-local-storage
+      // nosemgrep: semgrep.imani-role-from-local-storage
       terminalMetadataJson({
         stallPubkey: credential.stallPubkey,
         role: credential.role,

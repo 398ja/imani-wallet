@@ -96,6 +96,7 @@ export const INTERNAL = (__ENV.INTERNAL_URL || 'http://localhost:8081').replace(
  * produces a DM the gateway cannot deliver. Same distinction, and the same
  * default, as `INTERNAL_RELAY_URL` in `src/lib/relay.ts`.
  */
+// nosemgrep: semgrep.imani-cleartext-relay-default
 export const INTERNAL_RELAY_URL = __ENV.INTERNAL_RELAY_URL || 'ws://nostr-relay:7777'
 
 /**
