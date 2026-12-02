@@ -15,6 +15,18 @@ calls it, and what every count counts: one voucher is one voucher however many
 stored rows or proofs it is held as.
 _Avoid_: Coupon (that is the checkout code below), token, note, proof, part
 
+**Voucher id**:
+The UUID the stall minted for one issuance, signed into the voucher (`voucher_id`). What the
+voucher row shows and copies, and what support and the stall look a voucher up by (ADR 0021).
+A legacy or plain ecash row has none, and shows no id.
+_Avoid_: Issuance id, token id
+
+**Token fingerprint**:
+The wallet's own row key, the first 32 hex characters of `sha256(token)` (`token_id`). Changes whenever the proofs change, so it
+names a stored row, not a voucher. Shown only in a transaction's raw details. The support
+snapshot salts it before it leaves the device.
+_Avoid_: voucher id
+
 **Coupon code**:
 A code typed at an online shop's checkout that spends the customer's vouchers
 from one stall (#402). The only thing the app calls a coupon.

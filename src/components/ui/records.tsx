@@ -269,9 +269,13 @@ function VoucherFacts({ row, status, expiry }: { row: VoucherRow; status: Vouche
       <Fact icon={SourceIcon} label={VOUCHER_FIELD.source}>
         {VOUCHER_SOURCE[voucherSourceKind(row.source_transport)]}
       </Fact>
-      <Fact icon={Hash} label={VOUCHER_FIELD.id}>
-        <VoucherId id={row.token_id} />
-      </Fact>
+      {/* The issuance UUID (ADR 0021), what the stall and support know it by. A legacy or plain
+          ecash row has none and shows no id: the token fingerprint is never offered as one. */}
+      {typeof row.voucher_id === 'string' && row.voucher_id !== '' && (
+        <Fact icon={Hash} label={VOUCHER_FIELD.id}>
+          <VoucherId id={row.voucher_id} />
+        </Fact>
+      )}
     </dl>
   )
 }

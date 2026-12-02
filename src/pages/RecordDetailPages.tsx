@@ -43,7 +43,7 @@ import { formatCashbackLink } from '../lib/claimLink'
 import { CancelCashback, ClaimLinkPanel } from '../components/CashbackClaimLink'
 import { GiftLinkSection } from '../components/GiftLinkSection'
 import { ReceiptSection } from '../components/ReceiptSection'
-import { BACK_HOME, NO_LONGER_HELD } from '../lib/voucherRowCopy'
+import { BACK_HOME, NO_LONGER_HELD, RAW_TOKEN_FINGERPRINT, RAW_VOUCHER_ID } from '../lib/voucherRowCopy'
 
 /**
  * One record, in full.
@@ -698,8 +698,8 @@ export function TransactionPage({
               <IdentityInline pubkey={tx.counterparty} />
             ) : undefined,
           ],
-          ['Voucher id', tx.tokenId],
-          ['Issuance id', tx.voucherId],
+          [RAW_TOKEN_FINGERPRINT, tx.tokenId],
+          [RAW_VOUCHER_ID, tx.voucherId],
           ['Cashback id', tx.cashbackId],
           ['Bundle id', tx.bundleId],
           // Where the machine strings live, beside the other ids. These are
