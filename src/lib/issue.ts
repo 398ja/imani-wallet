@@ -603,17 +603,6 @@ export const DELIVER_RETRY_DELAYS_MS = [1_000, 2_000, 4_000]
 const RETRYABLE_DELIVERY_STATUS = new Set([502, 503, 504])
 
 /**
- * Hand the coupon to the customer as a NIP-17 gift-wrapped DM.
- *
- * The GATEWAY does the wrapping, not this code. TokenDmTransferAdapter builds
- * the kind-1059 gift wrap in exactly the shape the receive pipeline parses, so
- * hand-rolling it here would only risk drifting from that format.
- *
- * The DM is signed with the gateway's own identity rather than the merchant's, but
- * merchant attribution rides on `issuer_id` inside the payload — which is also
- * what the wallet groups coupons by — not on the signed envelope.
- */
-/**
  * A multi-coupon sale declared as ONE payment (#94), so the customer is told
  * about one sale rather than N unrelated vouchers.
  *
@@ -657,6 +646,18 @@ export function bundleFields(bundle: SaleBundle | null, index: number): Record<s
     bundle_attempt: 0,
   }
 }
+
+/**
+ * Hand the coupon to the customer as a NIP-17 gift-wrapped DM.
+ *
+ * The GATEWAY does the wrapping, not this code. TokenDmTransferAdapter builds
+ * the kind-1059 gift wrap in exactly the shape the receive pipeline parses, so
+ * hand-rolling it here would only risk drifting from that format.
+ *
+ * The DM is signed with the gateway's own identity rather than the merchant's, but
+ * merchant attribution rides on `issuer_id` inside the payload — which is also
+ * what the wallet groups coupons by — not on the signed envelope.
+ */
 
 async function deliver(
   voucher: IssuedVoucher,

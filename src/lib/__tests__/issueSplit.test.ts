@@ -518,17 +518,27 @@ describe('a split sale declares itself as one payment', () => {
     expect(v2[0].bundle_part_index).toBe(1)
   })
 
-  it('keeps a part\'s index when an earlier part fails, so the gap is visible', async () => {
+  /**
+   * A sale that fails part-way still declares the whole sale: parts 0 and 1 of
+   * 5 arrived, and the customer's wallet can say "2 of 5" and later mark the
+   * payment incomplete, which is the truth. Declaring a smaller count would
+   * claim the sale was smaller than what the merchant charged.
+   */
+  it('still declares the whole sale when a later part fails', async () => {
     // Arrange
     failDeliveryFor.add('v3')
 
     // Act
     await expect(issueAndDeliver(params)).rejects.toThrow()
 
-    // Assert: v1, v2 went out as parts 0 and 1 of 5; nothing claims v3 arrived
+    // Assert: the attempted parts are 0, 1, 2 of 5, under one id and the full total
     const parts = sends()
     expect(parts.map((b) => b.bundle_part_index)).toEqual([0, 1, 2])
-    expect(parts.every((b) => b.bundle_part_count === PARTS.length)).toBe(true)
+    expect(new Set(parts.map((b) => b.bundle_id)).size).toBe(1)
+    for (const b of parts) {
+      expect(b.bundle_part_count).toBe(PARTS.length)
+      expect(b.bundle_total).toBe(params.faceValueMinor)
+    }
   })
 })
 
