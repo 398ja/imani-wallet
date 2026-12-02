@@ -203,7 +203,7 @@ export function TerminalSetupPage({
     try {
       // Not IW-15: `offer.metadata` is parsed from the credential's own signed bytes, verified
       // in `offerFromRumor`, not read from storage. `completeEnrolment` re-verifies it.
-      // nosemgrep: imani-role-from-local-storage
+      // nosemgrep: semgrep.imani-role-from-local-storage
       await completeEnrolment(
         {
           stallPubkey: offer.metadata.stall_pubkey,
