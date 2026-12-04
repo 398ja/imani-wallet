@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
-  Clock,
   MinusCircle,
   ReceiptText,
   type LucideIcon,
@@ -22,10 +21,14 @@ import {
   DetailRow,
   RawDetails,
   Centered,
-  IdentityInline,
   Pagination,
   usePagination,
   Switch,
+  SegmentedControl,
+  Tag,
+  TagList,
+  FilterArea,
+  NO_MATCH,
 } from '../components/ui'
 import { present } from '../lib/detailRows'
 import { useVoucherLedgerStatus, type VoucherLedgerState } from '../hooks/useVoucherLedgerStatus'
@@ -43,14 +46,31 @@ import { entryKey, groupHistory } from '../lib/historyGroups'
 import { claimEntries, pageOf, parsePage, recentClaims } from '../lib/voucherClaims'
 import { expiringSoon } from '../lib/stats'
 import { formatDate, formatFace } from '../lib/format'
-import { identityLabel, useIdentity } from '../lib/identity'
 import {
   isVoucherIssuance,
   issuedVoucher,
   issuedVouchers,
   type VoucherRecord,
 } from '../lib/issuedVoucher'
-import { cashbackClaimLabel, refreshCashbackClaims } from '../lib/cashbackVouchers'
+import { cashbackClaimLabel, checkCashlinks, refreshCashbackClaims } from '../lib/cashbackVouchers'
+import {
+  filterVouchers,
+  loadVoucherFilters,
+  paidByOf,
+  saveVoucherFilters,
+  segmentCounts,
+  voucherKindOf,
+  type VoucherFilters,
+} from '../lib/voucherFilters'
+import {
+  DEFAULT_TRANSACTION_FILTERS,
+  entryCounts,
+  entryPaidBy,
+  filterEntries,
+  type TransactionFilters,
+} from '../lib/transactionFilters'
+import { ClaimedPie } from '../components/ui/ClaimedPie'
+import { claimedMap, claimedPercent, pieExpiry } from '../lib/claimedPie'
 import {
   describeRail,
   describeWarrant,
@@ -168,8 +188,19 @@ export function MerchantTransactionsPage() {
   // One line per payment, as on the customer's list (#106). Display only: the
   // claims and request settlement read the flat rows, never these entries.
   const entries = useMemo(() => (transactions ? groupHistory(transactions) : null), [transactions])
-  const { visible, page, pageCount, setPage } = usePagination(entries ?? [])
+  // Direction and Paid by, as on the Vouchers list (#724). Not remembered: this list never was
+  // filtered before, and opening it on everything is the behaviour merchants know.
+  const [filters, setFilters] = useState<TransactionFilters>(DEFAULT_TRANSACTION_FILTERS)
+  const shown = useMemo(() => (entries ? filterEntries(entries, filters) : null), [entries, filters])
+  const counts = useMemo(() => entryCounts(entries ?? [], filters), [entries, filters])
+  // Paid by only says something when a sale here does: a control that changes nothing is noise.
+  const anyRail = useMemo(() => (entries ?? []).some((e) => entryPaidBy(e) !== undefined), [entries])
+  const { visible, page, pageCount, setPage } = usePagination(shown ?? [])
   const navigate = useNavigate()
+  const choose = (next: TransactionFilters) => {
+    setFilters(next)
+    setPage(1)
+  }
 
   return (
     <ListFrame
@@ -179,14 +210,47 @@ export function MerchantTransactionsPage() {
       // This route is the owner's alone (App.tsx), and checking moves nothing, so it is never gated
       // or disabled.
       header={
-        <Button variant="outline" className="mb-4 w-full" onClick={() => navigate('/receipts/scan')}>
-          <ReceiptText className="mr-2 h-5 w-5" aria-hidden /> Check a receipt
-        </Button>
+        <>
+          <Button variant="outline" className="mb-4 w-full" onClick={() => navigate('/receipts/scan')}>
+            <ReceiptText className="mr-2 h-5 w-5" aria-hidden /> Check a receipt
+          </Button>
+          {entries !== null && entries.length > 0 && (
+            <FilterArea
+              controls={
+                <>
+                  <SegmentedControl
+                    label="Direction"
+                    value={filters.direction}
+                    onChange={(direction) => choose({ ...filters, direction })}
+                    options={[
+                      { value: 'all', label: 'All', count: counts.direction.all },
+                      { value: 'in', label: 'Money in', count: counts.direction.in },
+                      { value: 'out', label: 'Money out', count: counts.direction.out },
+                    ]}
+                  />
+                  {anyRail && (
+                    <SegmentedControl
+                      label="Paid by"
+                      value={filters.paid}
+                      onChange={(paid) => choose({ ...filters, paid })}
+                      options={[
+                        { value: 'all', label: 'All', count: counts.paid.all },
+                        { value: 'card', label: 'Card', count: counts.paid.card },
+                        { value: 'counter', label: 'At the counter', count: counts.paid.counter },
+                      ]}
+                    />
+                  )}
+                </>
+              }
+            />
+          )}
+        </>
       }
+      // Follows the filters, as on Vouchers: the heading counts what the list shows.
       subtitle={
-        entries === null
+        shown === null
           ? 'Loading…'
-          : `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`
+          : `${shown.length} ${shown.length === 1 ? 'entry' : 'entries'}`
       }
       footer={<Pagination page={page} pageCount={pageCount} onPage={setPage} />}
     >
@@ -194,12 +258,23 @@ export function MerchantTransactionsPage() {
         <EmptyRow>Loading…</EmptyRow>
       ) : transactions.length === 0 ? (
         <EmptyRow>Nothing yet. Sales and redemptions show up here.</EmptyRow>
+      ) : shown !== null && shown.length === 0 ? (
+        <EmptyRow>{NO_MATCH}</EmptyRow>
       ) : (
         // The same row component the customer screens use, so a movement looks
-        // identical wherever it is listed.
-        visible.map((entry) => (
-          <HistoryListItem key={entryKey(entry)} entry={entry} />
-        ))
+        // identical wherever it is listed; the merchant's tags ride in its slot.
+        // Keyed by the filter too, so a switch cross-fades the new set in.
+        visible.map((entry) => {
+          const paidBy = entryPaidBy(entry)
+          return (
+            <div key={`${filters.direction}:${filters.paid}:${entryKey(entry)}`} className="swap-in">
+              <HistoryListItem
+                entry={entry}
+                tags={paidBy ? <TagList><PaidTag paidBy={paidBy} /></TagList> : undefined}
+              />
+            </div>
+          )
+        })
       )}
     </ListFrame>
   )
@@ -239,6 +314,9 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
     })
   }, [stallPubkey])
   const [includeExpired, setIncludeExpired] = useState(false)
+  // Type and Paid by (Option A). Remembered per stall; see `voucherFilters.ts` for how a row's
+  // payment is read and why a row that does not say appears under "All" only.
+  const [filters, setFilters] = useState<VoucherFilters>(() => loadVoucherFilters(stallPubkey))
 
   // Recomputed only when the rows or the filter change, which is a cost
   // saving and NOT a correctness guard.
@@ -248,15 +326,38 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
   // `pageCount`, so a fresh array identity does not move anybody off their
   // page. What it does buy is not re-running a filter and a sort over a
   // history that can hold hundreds of issuances on every unrelated render.
-  const issued = useMemo(
+  const unfiltered = useMemo(
     () =>
       state === null
         ? null
         : issuedVouchers(state.transactions, { now: state.loadedAt, includeExpired }),
     [state, includeExpired],
   )
+  // The list, the heading and the counts on each segment all read from this one set, so the
+  // heading can never count rows the list is not showing.
+  const issued = useMemo(
+    () => (unfiltered === null ? null : filterVouchers(unfiltered, filters)),
+    [unfiltered, filters],
+  )
+  const counts = useMemo(() => segmentCounts(unfiltered ?? [], filters), [unfiltered, filters])
+  const filtering = filters.type !== 'all' || filters.paid !== 'all'
 
   const { visible, page, pageCount, setPage } = usePagination(issued ?? [])
+
+  const choose = (next: VoucherFilters) => {
+    setFilters(next)
+    saveVoucherFilters(stallPubkey, next)
+    setPage(1)
+  }
+
+  // Claimed so far, per voucher, from the SAME join the voucher screen sums
+  // (`isClaim`), so the pie on a row and the bar behind it cannot disagree.
+  // Only the visible page is summed: a page is a handful of rows, the
+  // history can be hundreds.
+  const claimedByRow = useMemo(
+    () => claimedMap(state?.transactions, visible),
+    [state, visible],
+  )
 
   // Once per opening, not on every reload. The status write-back fires the
   // wallet's change event, which reloads `state`, so without the ref one
@@ -265,8 +366,10 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
   useEffect(() => {
     if (state === null || refreshed.current) return
     refreshed.current = true
-    void refreshCashbackClaims(state.transactions)
-  }, [state])
+    // No stall key (a page opened outside a stall): refresh, with nobody to file the time under.
+    if (stallPubkey) void checkCashlinks(stallPubkey, state.transactions)
+    else void refreshCashbackClaims(state.transactions)
+  }, [state, stallPubkey])
 
   // How many are being left out, so the switch says what turning it on buys.
   // Computed rather than inferred from the two list lengths, which would be
@@ -292,11 +395,37 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
             (includeExpired ? '' : ' still valid')
       }
       header={
-        // Rendered only when there ARE expired vouchers. A switch that changes
-        // nothing teaches a merchant that this control does nothing, and its
-        // presence is itself the signal that there is something behind it.
-        expiredCount > 0 ? (
-          <div className="mb-4">
+        <FilterArea
+          controls={
+            <>
+            <SegmentedControl
+              label="Type"
+              value={filters.type}
+              onChange={(type) => choose({ ...filters, type })}
+              options={[
+                { value: 'all', label: 'All', count: counts.type.all },
+                { value: 'voucher', label: 'Vouchers', count: counts.type.voucher },
+                { value: 'cashlink', label: 'Cashlinks', count: counts.type.cashlink },
+              ]}
+            />
+            <SegmentedControl
+              label="Paid by"
+              value={filters.paid}
+              onChange={(paid) => choose({ ...filters, paid })}
+              options={[
+                { value: 'all', label: 'All', count: counts.paid.all },
+                { value: 'card', label: 'Card', count: counts.paid.card },
+                { value: 'counter', label: 'At the counter', count: counts.paid.counter },
+              ]}
+            />
+            </>
+          }
+        >
+        {/* Rendered only when there ARE expired vouchers. A switch that changes
+            nothing teaches a merchant that this control does nothing, and its
+            presence is itself the signal that there is something behind it. */}
+        {expiredCount > 0 ? (
+          <div>
             <Switch
               label="Include expired"
               hint={`${expiredCount} ${expiredCount === 1 ? 'voucher has' : 'vouchers have'} run out`}
@@ -310,12 +439,15 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
               }}
             />
           </div>
-        ) : undefined
+        ) : null}
+        </FilterArea>
       }
       footer={<Pagination page={page} pageCount={pageCount} onPage={setPage} />}
     >
       {issued === null ? (
         <EmptyRow>Loading…</EmptyRow>
+      ) : issued.length === 0 && filtering && unfiltered !== null && unfiltered.length > 0 ? (
+        <EmptyRow>{NO_MATCH}</EmptyRow>
       ) : issued.length === 0 ? (
         <EmptyRow>
           {expiredCount > 0 && !includeExpired
@@ -323,7 +455,18 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
             : 'None yet. Vouchers you sell and Cashlinks you create show up here.'}
         </EmptyRow>
       ) : (
-        visible.map((tx) => <IssuedCouponRow key={tx.id} tx={tx} now={state?.loadedAt ?? 0} stallPubkey={stallPubkey} />)
+        visible.map((tx) => (
+          <IssuedCouponRow
+            // Keyed by the filter too, so a switch cross-fades the new set in rather than
+            // snapping it (`swap-in`, opacity only, which reduced motion keeps).
+            key={`${filters.type}:${filters.paid}:${tx.id}`}
+            tx={tx}
+            now={state?.loadedAt ?? 0}
+            claimedMinor={claimedByRow.get(tx.id) ?? 0}
+            stallPubkey={stallPubkey}
+            tags
+          />
+        ))
       )}
     </ListFrame>
   )
@@ -348,6 +491,10 @@ export function ExpiringVouchersPage() {
   const expiring =
     state === null ? null : expiringSoon(state.transactions, { now: state.loadedAt })
   const { visible, page, pageCount, setPage } = usePagination(expiring ?? [])
+  const claimedByRow = useMemo(
+    () => claimedMap(state?.transactions, visible),
+    [state, visible],
+  )
 
   return (
     <ListFrame
@@ -370,7 +517,14 @@ export function ExpiringVouchersPage() {
       ) : (
         // The same row as the issued list: an expiring voucher IS an issued
         // voucher, and its row already leads with the expiry date.
-        visible.map((tx) => <IssuedCouponRow key={tx.id} tx={tx} now={state?.loadedAt ?? 0} />)
+        visible.map((tx) => (
+          <IssuedCouponRow
+            key={tx.id}
+            tx={tx}
+            now={state?.loadedAt ?? 0}
+            claimedMinor={claimedByRow.get(tx.id) ?? 0}
+          />
+        ))
       )}
     </ListFrame>
   )
@@ -636,7 +790,7 @@ export function VoucherRecordDetail({ voucher, stallPubkey }: { voucher: Voucher
             knowable from here beyond what came back to this device, and the
             claimed figure above is the honest version of that question.
 
-            Carries the SAME red clock the list row shows, because a merchant
+            Carries the SAME red pie the list row shows, because a merchant
             arrives here by tapping that row and the mark they tapped has to
             be the mark they land on. A state that is loud on one screen and a
             plain word on the next reads as two different states — the spatial
@@ -647,7 +801,13 @@ export function VoucherRecordDetail({ voucher, stallPubkey }: { voucher: Voucher
             expired ? (
               <span className="flex items-center gap-1.5 text-mono-900 dark:text-mono-50">
                 Expired
-                <Clock className="h-[1em] w-[1em] shrink-0 text-red-500" aria-hidden="true" />
+                <span className="flex shrink-0" aria-hidden="true">
+                  <ClaimedPie
+                    percent={claimedPercent(claimedMinor, row.amount)}
+                    tone="urgent"
+                    className="h-[1em] w-[1em]"
+                  />
+                </span>
               </span>
             ) : (
               'Issued'
@@ -657,9 +817,8 @@ export function VoucherRecordDetail({ voucher, stallPubkey }: { voucher: Voucher
           // Kept even when absent, unlike the rest: "expires 3 Sep" and "never
           // expires" are different facts, and a missing row reads as the second.
           ['Expires', formatDate(row.expiresAt) || 'No expiry'],
-          // Who they are, not their key: face, name, handle (#324: the key
-          // is not shown anywhere on this screen).
-          ['Customer', row.counterparty ? <IdentityInline pubkey={row.counterparty} /> : undefined],
+          // No "Customer" row (C2B privacy): the buyer stays on the stored
+          // record (`counterparty`) but is never shown to the stall.
           ['Voucher id', row.voucherId],
         ]).map(([label, value]) => (
           <DetailRow key={label} label={label} value={value} />
@@ -855,8 +1014,8 @@ function ClaimedBar({
   // come back for more than one row recorded going out — see the floor on
   // `outstandingMinor` — and a bar overflowing its track would read as a
   // rendering fault rather than as the data oddity it is.
-  const claimedPercent =
-    faceMinor > 0 ? Math.min(100, Math.round((claimedMinor / faceMinor) * 100)) : 0
+  // Shared with the list's pie, so a row reading 99% never lands on a full bar.
+  const percent = claimedPercent(claimedMinor, faceMinor)
 
   return (
     <div className="mt-4">
@@ -880,7 +1039,7 @@ function ClaimedBar({
           // the rest of the app uses; `motion-reduce` drops the movement and
           // keeps the value, which is what the setting actually asks for.
           className="h-full rounded-full bg-green-600 transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
-          style={{ width: `${claimedPercent}%` }}
+          style={{ width: `${percent}%` }}
         />
       </div>
 
@@ -1004,15 +1163,29 @@ function EvidenceRow({ label, line }: { label: string; line: EvidenceLine }) {
   )
 }
 
-function IssuedCouponRow({ tx, now, stallPubkey }: { tx: WalletTransaction; now: number; stallPubkey?: string }) {
+function IssuedCouponRow({
+  tx,
+  now,
+  claimedMinor,
+  stallPubkey,
+  tags = false,
+}: {
+  tx: WalletTransaction
+  now: number
+  /** Sum of the claims against this voucher, see `claimedByRow`. */
+  claimedMinor: number
+  stallPubkey?: string
+  /** Kind and payment tags, on the Vouchers list where the filters name them. */
+  tags?: boolean
+}) {
+  const paidBy = tags ? paidByOf(tx) : undefined
   // Expiry is the one thing a merchant gets asked about after the sale ("how
   // long do I have?"), so it leads the second line rather than hiding in detail.
   // `now` is the load time, not a fresh clock read — see useMerchantTransactions.
   const expired = tx.expiresAt !== undefined && tx.expiresAt <= now
-  // One fetch per customer, not per row: `merchantBranding` caches by pubkey,
-  // and a merchant's list is mostly repeat customers.
-  const customer = useIdentity(tx.counterparty)
   const claimLabel = cashbackClaimLabel(tx)
+  const percent = claimedPercent(claimedMinor, tx.amount)
+  const pie = pieExpiry(tx.expiresAt, now)
   // A card sale's processor reference, compact and copyable (#267). The copy
   // button sits OUTSIDE the row's link: a button nested in an anchor is
   // invalid HTML and a tap on it would also navigate.
@@ -1029,13 +1202,28 @@ function IssuedCouponRow({ tx, now, stallPubkey }: { tx: WalletTransaction; now:
       // own details, for the reader who wants the movement rather than the
       // coupon.
       to={`/merchant/coupon/${encodeURIComponent(tx.voucherId ?? '')}`}
-      className="flex items-center gap-3 p-4 press-row"
+      className={`flex items-center gap-3 p-4 press-row${tags ? ' swap-in' : ''}`}
     >
-      <Clock className={`h-4 w-4 shrink-0 ${expired ? 'text-red-500' : 'text-mono-400'}`} />
+      {/*
+        How much has come back, in place of the clock this row used to carry.
+        The clock flagged expiry; the wedge's colour now does (green, amber,
+        red from `expiryState`, the badge's thresholds), the "Expires ..."
+        words on the second line stay, and the accessible name says both, so
+        colour is never the only signal.
+      */}
+      <span className="flex shrink-0">
+        <ClaimedPie percent={percent} tone={pie.tone} label={`${percent}% claimed, ${pie.words}`} />
+      </span>
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium text-mono-900 dark:text-mono-50">
           {tx.memo || 'Voucher issued'}
         </p>
+        {tags && (
+          <TagList>
+            <Tag>{voucherKindOf(tx) === 'cashlink' ? 'Cashlink' : 'Voucher'}</Tag>
+            {paidBy && <PaidTag paidBy={paidBy} />}
+          </TagList>
+        )}
         <p className="truncate text-sm text-mono-500">
           {/*
             No status beyond expiry, deliberately. Whether the customer has spent
@@ -1048,7 +1236,7 @@ function IssuedCouponRow({ tx, now, stallPubkey }: { tx: WalletTransaction; now:
             : expired
               ? `Expired ${formatDate(tx.expiresAt)}`
               : `Expires ${formatDate(tx.expiresAt)}`}
-          {tx.counterparty ? ` · ${identityLabel(tx.counterparty, customer)}` : ''}
+          {/* No buyer here (C2B privacy): it stays on the row, never on screen. */}
           {/* A cashback's claim state comes from the portal, which does know it. */}
           {claimLabel ? ` · ${claimLabel}` : ''}
           {/* Which till sold it (#160 phase 6, F3), named from the roster, "(no longer in
@@ -1077,4 +1265,9 @@ function IssuedCouponRow({ tx, now, stallPubkey }: { tx: WalletTransaction; now:
       </div>
     </div>
   )
+}
+
+/** Card or Counter, the same words on every merchant list. */
+function PaidTag({ paidBy }: { paidBy: 'card' | 'counter' }) {
+  return <Tag>{paidBy === 'card' ? 'Card' : 'Counter'}</Tag>
 }

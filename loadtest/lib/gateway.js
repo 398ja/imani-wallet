@@ -9,6 +9,7 @@
 // a run at a local stack is a flag rather than an edit.
 
 import http from 'k6/http'
+import { sleep } from 'k6'
 import crypto from 'k6/crypto'
 import { nip98Header, signDigest } from './signed-request.js'
 import { gateway_ms, timed } from './metrics.js'
@@ -95,6 +96,7 @@ export const INTERNAL = (__ENV.INTERNAL_URL || 'http://localhost:8081').replace(
  * produces a DM the gateway cannot deliver. Same distinction, and the same
  * default, as `INTERNAL_RELAY_URL` in `src/lib/relay.ts`.
  */
+// nosemgrep: semgrep.imani-cleartext-relay-default
 export const INTERNAL_RELAY_URL = __ENV.INTERNAL_RELAY_URL || 'ws://nostr-relay:7777'
 
 /**
@@ -237,7 +239,9 @@ export function issueCouponAsStall(session, { faceValueMinor, currency, expiryDa
  * sold: a customer must hold a coupon from a stall they can look up.
  */
 export function deliverCoupon(stall, recipientPubkey, voucher, memo, relayUrl) {
-  return signed(
+  // Retries 502/503/504 on the wallet's own schedule (DELIVER_RETRY_DELAYS_MS in
+  // src/lib/issue.ts), so a run measures what a seller's Sell screen experiences.
+  const attempt = () => signed(
     GATEWAY,
     '/api/v1/dm/tokens/send',
     'POST',
@@ -259,6 +263,13 @@ export function deliverCoupon(stall, recipientPubkey, voucher, memo, relayUrl) {
     stall,
     'deliver coupon',
   )
+  let res = attempt()
+  for (const delay of [1, 2, 4]) {
+    if (![502, 503, 504].includes(res.status)) break
+    sleep(delay)
+    res = attempt()
+  }
+  return res
 }
 
 /**

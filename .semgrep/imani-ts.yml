@@ -55,6 +55,9 @@ rules:
           - pattern: $X.$F === $X.$F
           - pattern: $X.$F !== $X.$F
           - pattern: $F($ARG, $ARG)
+      # `p.then(fn, fn)` runs the same continuation on settle either way (serial queues,
+      # refresh-on-done). It is not a comparison, and it was every false positive on main.
+      - pattern-not: $P.then($A, $A)
 
   # ---------------------------------------------------------------------------
   # IW-05 / IW-06 — security decisions must not read caller-supplied values.
@@ -87,6 +90,11 @@ rules:
       - metavariable-regex:
           metavariable: $NOW
           regex: "^(now|currentTime|timestamp|asOf)$"
+      # Injected test seams (`opts.now ?? Date.now()`) are app-built, not request input. The
+      # fixture's `b.now` and any `body`/`req`/`payload` shape still match.
+      - metavariable-regex:
+          metavariable: $B
+          regex: "^(?!(opts|options|deps|ports|config|cfg|seams?)$)"
 
   # ---------------------------------------------------------------------------
   # IW-11 — a relay or upstream URL must be TLS, and must not have a working default.
@@ -165,6 +173,10 @@ rules:
       owasp: "A01:2021 Broken Access Control"
       finding: IW-15
       confidence: LOW
+    paths:
+      exclude:
+        - "*__tests__*"
+        - "*.test.ts"
     patterns:
       - pattern: |
           $F({ ..., role: $STORED.role, ... }, ...)

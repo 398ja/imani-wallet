@@ -30,6 +30,8 @@ const R_VERSION = 1, R_ROLE = 2, R_SIGNED = 3, R_EVIDENCE = 4, R_EVIDENCE_KEY = 
 const R_LOCATOR_ID = 6, R_LOCATOR_RELAY = 7, R_REFUND = 8, R_NOTE = 9, R_SHOWABLE = 10
 
 export function encodeStoredReceipt(r: StoredReceipt): Uint8Array {
+  // R_VERSION is the tag 1 and the value is format version 1: a TLV write, not a comparison.
+  // nosemgrep: semgrep.imani-self-comparison-authorization
   const w = new TlvWriter()
     .varint(R_VERSION, 1)
     .utf8(R_ROLE, r.role)

@@ -223,7 +223,7 @@ describe('what a refusal actually says', () => {
     const result = await connect(401, { message: 'NIP-98 authentication required' })
     expect(result).toEqual({
       kind: 'refused',
-      reason: 'Your session has expired. Sign in again to manage card payments.',
+      reason: 'Your session has expired. Sign in again to manage online payments.',
     })
   })
 

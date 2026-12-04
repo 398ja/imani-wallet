@@ -10,14 +10,14 @@ import {
   Alert,
   Panel,
   Input,
-  IdentityInline,
+  AmountEntry,
 } from '../components/ui'
+import { SwipeToConfirm } from '../components/ui/SwipeToConfirm'
 import { ScanRecipient } from '../components/ScanRecipient'
 import type { Actor } from '../lib/actor'
 import type { TerminalSession } from '../lib/terminalSession'
 import { issueAndDeliver, type IssueStage } from '../lib/issue'
 import { TERMINAL_SALE_UNSUPPORTED, mayWarrantSale } from '../lib/warrantSigner'
-import { identityLabel, useIdentity } from '../lib/identity'
 import { currencyDecimals, formatDate, formatFace, parseAmountToMinor } from '../lib/format'
 import { ValidityPicker } from '../components/ValidityPicker'
 import { useCashbackAvailable } from '../lib/cashback'
@@ -250,7 +250,6 @@ function IssueForm({
   // expiry that quietly persisted would mint a 7-day coupon an hour later with
   // nothing on screen to explain it. Null while a custom term is half-typed.
   const [validity, setValidity] = useState<number | null>(merchant.voucherValidityDays)
-  const customerIdentity = useIdentity(customer)
 
   // ISO decimals, which is what the sats backing needs — see currencyDecimals.
   // The gateway labels every coupon 2-decimal regardless; that mismatch is its
@@ -326,7 +325,7 @@ function IssueForm({
               {formatFace(sent, { unit: merchant.issuanceCurrency, decimals })}
             </p>
             <p className="mt-1 text-sm text-mono-500">
-              Sent to {identityLabel(customer, customerIdentity)}. It is in their wallet now.
+              Sent to the customer. It is in their wallet now.
             </p>
             {/* A split sale arrives as several separate coupons, so the customer
                 will not find one coupon for the amount on this screen. Saying so
@@ -383,7 +382,8 @@ function IssueForm({
     <>
       <Panel className="p-4">
         <div className="flex items-center justify-between">
-          <IdentityInline pubkey={customer} label="Customer" size="md" />
+          {/* C2B privacy: the scanned customer is not named to the stall. */}
+          <p className="text-sm font-medium text-mono-900 dark:text-mono-50">Customer wallet scanned</p>
           <Button variant="ghost" size="sm" onClick={onRescan} disabled={busy}>
             Change
           </Button>
@@ -391,14 +391,12 @@ function IssueForm({
       </Panel>
 
       <div className="mt-4 space-y-4">
-        <Input
+        <AmountEntry
           label={`Amount (${merchant.issuanceCurrency})`}
-          // `decimal` gives a keypad with a separator; a zero-decimal currency
-          // has nothing to type after the point, so it gets the plain numeric one.
-          inputMode={decimals > 0 ? 'decimal' : 'numeric'}
-          placeholder={decimals > 0 ? '0.00' : '0'}
+          currency={merchant.issuanceCurrency}
+          decimals={decimals}
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={setAmount}
           disabled={busy}
           autoFocus
         />
@@ -421,14 +419,13 @@ function IssueForm({
           disabled={busy}
         />
 
-        <Button
-          size="lg"
-          className="w-full"
-          disabled={busy || minor === null || validity === null}
-          onClick={submit}
-        >
-          {stage ? STAGE_LABEL[stage] : 'Send voucher'}
-        </Button>
+        <SwipeToConfirm
+          label="Send voucher"
+          busy={busy}
+          busyLabel={stage ? STAGE_LABEL[stage] : 'Sending…'}
+          disabled={minor === null || validity === null}
+          onConfirm={submit}
+        />
 
         {busy && (
           <p className="text-center text-xs text-mono-400" role="status" aria-live="polite">

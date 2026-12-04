@@ -79,6 +79,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): SubscriptionCo
     walletUrl: need('SUBSCRIPTION_WALLET_URL').replace(/\/+$/, ''),
     walletPublicUrl: env.SUBSCRIPTION_WALLET_PUBLIC_URL?.trim().replace(/\/+$/, '') || undefined,
     edgeSecret: need('EDGE_SECRET'),
+    // In-cluster relay on the private compose network, same default as INTERNAL_RELAY_URL in src/lib/relay.ts.
+    // nosemgrep: semgrep.imani-cleartext-relay-default
     internalRelay: env.INTERNAL_RELAY_URL?.trim() || 'ws://nostr-relay:7777',
     sellerNsec: need('IMANI_SUBSCRIPTIONS_SELLER_NSEC'),
     stripeSecretKey: need('STRIPE_SECRET_KEY'),

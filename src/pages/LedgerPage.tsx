@@ -6,8 +6,9 @@ import { ATTESTATION_KIND } from '../lib/attestationKind'
 import { ledgerPubkey, reconcileAttestations } from '../lib/attestation'
 import { findDuplicates, readAttestations, summarise, type LedgerSummary } from '../lib/audit'
 import { allEvents } from '../lib/relay'
-import { listTransactions, recordAttestationReceipt } from '../lib/wallet'
-import { IssuanceReconciliation } from '../components/IssuanceReconciliation'
+import { listTransactions, onWalletChanged, recordAttestationReceipt } from '../lib/wallet'
+import { checkCashlinks, lastCashlinkCheck } from '../lib/cashbackVouchers'
+import { IssuanceReconciliation, type CashlinkCheck } from '../components/IssuanceReconciliation'
 import { toTransaction, type WalletTransaction } from '../lib/transactions'
 
 /**
@@ -56,6 +57,13 @@ import { toTransaction, type WalletTransaction } from '../lib/transactions'
  */
 export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
   const [issuanceRows, setIssuanceRows] = useState<WalletTransaction[]>([])
+  /** When `issuanceRows` was read, for whether a Cashlink's claim window has closed. */
+  const [loadedAt, setLoadedAt] = useState(0)
+  /** The Cashlink status check this opening runs, and when the last complete one was. */
+  const [cashlinkCheck, setCashlinkCheck] = useState<CashlinkCheck>(() => ({
+    state: 'checking',
+    lastCheckedAt: lastCashlinkCheck(stallPubkey),
+  }))
   const [pubkey, setPubkey] = useState('')
   const [failed, setFailed] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -78,6 +86,13 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
    * nobody else's.
    */
   const [ledger, setLedger] = useState<LedgerSummary | null>(null)
+  /**
+   * Distinct redemptions (nullifiers) in the stream. `ledger.redemptions` counts
+   * EVENTS, and every "Check now" that republishes adds a byte-identical copy, so
+   * the event count drifts above the number of redemptions a merchant made. The
+   * same split as the audit API's `redemptions` vs `tokens` (#705).
+   */
+  const [distinct, setDistinct] = useState(0)
   const [conflicts, setConflicts] = useState(0)
   const [refused, setRefused] = useState(0)
   const [reading, setReading] = useState(false)
@@ -91,6 +106,7 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
       const events = await allEvents(key, ATTESTATION_KIND)
       const { accepted, rejected } = readAttestations(events)
       setLedger(summarise(accepted, key))
+      setDistinct(new Set(accepted.filter((a) => a.ledgerPubkey === key).map((a) => a.nullifier)).size)
       // Conflicting only. A byte-identical republication is the sweep working
       // as designed, and showing it as a problem would make a merchant think
       // the button they just pressed broke something.
@@ -106,15 +122,40 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
   }, [])
 
   useEffect(() => {
-    // Read once on open. Independent of `audit()` above: that one reaches
-    // relays and can fail for network reasons, while this is purely local and
-    // must still render when the relay is unreachable.
-    void listTransactions()
-      .then((rows) => setIssuanceRows(rows.map(toTransaction)))
-      .catch((error) => {
-        console.warn('[ledger] could not read issuance history', error)
-      })
-  }, [])
+    // Independent of `audit()` above: that one reaches relays and can fail for
+    // network reasons, while this is purely local and must still render when
+    // the relay is unreachable.
+    //
+    // Re-read on every wallet change, because the Cashlink status refresh
+    // below writes its results back as wallet changes: that is how a claim
+    // moves from "waiting" to "Issued" while the screen is open.
+    let refreshed = false
+    // Another stall's check says nothing about this one's links.
+    setCashlinkCheck({ state: 'checking', lastCheckedAt: lastCashlinkCheck(stallPubkey) })
+    const load = () =>
+      listTransactions()
+        .then((rows) => {
+          const loaded = rows.map(toTransaction)
+          setIssuanceRows(loaded)
+          setLoadedAt(Date.now())
+          // Once per opening: each status written back fires the change event
+          // that brings us here again.
+          if (!refreshed) {
+            refreshed = true
+            void checkCashlinks(stallPubkey, loaded)
+              .then(({ complete, lastCheckedAt }) => {
+                setCashlinkCheck({ state: complete ? 'done' : 'failed', lastCheckedAt })
+                setLoadedAt(Date.now())
+              })
+              .catch(() => setCashlinkCheck((prev) => ({ ...prev, state: 'failed' })))
+          }
+        })
+        .catch((error) => {
+          console.warn('[ledger] could not read issuance history', error)
+        })
+    void load()
+    return onWalletChanged(() => void load())
+  }, [stallPubkey])
 
   useEffect(() => {
     try {
@@ -256,7 +297,7 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
                 <div className="flex justify-between gap-4">
                   <dt className="text-mono-500">Redemptions published</dt>
                   <dd className="font-medium text-mono-900 dark:text-mono-50">
-                    {ledger.redemptions}
+                    {distinct}
                   </dd>
                 </div>
                 {ledger.units.length > 0 && (
@@ -309,7 +350,12 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
         </div>
       </Panel>
 
-      <IssuanceReconciliation transactions={issuanceRows} stallPubkey={stallPubkey} />
+      <IssuanceReconciliation
+        transactions={issuanceRows}
+        stallPubkey={stallPubkey}
+        now={loadedAt}
+        cashlinkCheck={cashlinkCheck}
+      />
 
       <Panel className="mt-4 p-5">
         <p className="font-medium text-mono-900 dark:text-mono-50">Check for gaps</p>
@@ -338,10 +384,13 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
         {result && (
           <p className="mt-3 text-sm text-mono-600 dark:text-mono-300" role="status">
             {result.checked === 0
-              ? 'No redemptions to check yet.'
+              ? 'No redemptions on this device to check yet.'
               : result.missing === 0
-                ? `All ${result.checked} redemptions are published.`
-                : `Found ${result.missing} missing of ${result.checked}. Republished ${result.republished}.`}
+                ? `All ${result.checked} redemptions recorded on this device are published.` +
+                  (ledger && distinct > result.checked
+                    ? ` The other ${distinct - result.checked} published were taken on your other devices or tills.`
+                    : '')
+                : `Found ${result.missing} missing of the ${result.checked} recorded on this device. Republished ${result.republished}.`}
           </p>
         )}
       </Panel>

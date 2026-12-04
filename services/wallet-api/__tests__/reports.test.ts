@@ -134,3 +134,36 @@ describe('direction is derived, never trusted', () => {
     if (r.ok) expect(r.value.transactions[0].direction).toBe('in')
   })
 })
+
+describe('Cashlinks', () => {
+  it('carries the claim status and time through, since a Cashlink counts as issued only once claimed', () => {
+    const r = parseReportRequest(
+      body({
+        transactions: [
+          row({ type: 'cashback', cashbackStatus: 'Claimed', claimedAt: NOW - 1000 }),
+          row({ id: 'tx-2', type: 'cashback', claimedAt: null }),
+        ],
+      }),
+      NOW,
+    )
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.value.transactions[0]).toMatchObject({ cashbackStatus: 'Claimed', claimedAt: NOW - 1000 })
+    expect(r.value.transactions[1].claimedAt).toBeUndefined()
+  })
+})
+
+describe('times', () => {
+  it('reads expiry in seconds as stored rows keep it, so a live Cashlink is not read as past', () => {
+    const r = parseReportRequest(body({ transactions: [row({ expiresAt: 1_800_864_000 })] }), NOW)
+    expect(r.ok && r.value.transactions[0].expiresAt).toBe(1_800_864_000_000)
+  })
+
+  it('treats an empty or zero claim time as missing rather than 1970', () => {
+    const r = parseReportRequest(
+      body({ transactions: [row({ type: 'cashback', claimedAt: '' }), row({ id: 'b', type: 'cashback', claimedAt: 0 })] }),
+      NOW,
+    )
+    expect(r.ok && r.value.transactions.map((t) => t.claimedAt)).toEqual([undefined, undefined])
+  })
+})

@@ -15,10 +15,24 @@ import {
 } from '../lib/stripeAccount'
 import { connectPaypal, disconnectPaypal, fetchPaypalStatus, refreshPaypal } from '../lib/paypalAccount'
 import { chooseCardAccount } from '../lib/cardAccount'
+import { ProcessorLogo } from '../components/ProcessorLogo'
 import { paypalEnabled, processorName, processorOf, type CardProcessor } from '../lib/cardProcessor'
 import { reconcileCardOffer } from '../lib/cardOffer'
 import { reconcileInstalmentOffer } from '../lib/instalmentOffer'
-import { fetchStallInstalmentSummary, formatMoney, type StallInstalmentSummary } from '../lib/instalments'
+import {
+  ADVERB,
+  PLAN_INTERVALS,
+  fetchStallInstalmentSettings,
+  fetchStallInstalmentSummary,
+  isMonthlyOnly,
+  listWords,
+  paymentsNoun,
+  paymentsTitle,
+  saveStallInstalmentSettings,
+  summaryLine,
+  type PlanInterval,
+  type StallInstalmentSummary,
+} from '../lib/instalments'
 import { CARD_PAYMENTS_PLAN_NAME, cardPaymentsPlan, type CardPaymentsPlan } from '../lib/cardPaymentsAccess'
 import { licenceStatus, type LicenceStatus } from '../lib/licenceStatus'
 import { CardSalesSection, type CardSalesDeps } from '../components/CardSalesSection'
@@ -97,12 +111,30 @@ export function PaymentsSettingsPage({
   const [note, setNote] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [plan, setPlan] = useState<CardPaymentsPlan>('unknown')
-  /** `OAUTH_DISABLED` hides the route rather than showing an error. */
+  /** `OAUTH_DISABLED`: this deployment has no Stripe consent page, so Connect uses hosted onboarding. */
   const [oauthDisabled, setOauthDisabled] = useState(false)
   /** Turning monthly payments on: the disclosure is open and waiting for the terms checkbox. */
   const [offeringMonthly, setOfferingMonthly] = useState(false)
   const [termsAccepted, setTermsAccepted] = useState(false)
   const [summary, setSummary] = useState<StallInstalmentSummary | null>(null)
+  /**
+   * How often the stall lets buyers pay, as payment-adapter holds it (that is what plan start
+   * enforces). Monthly until read, and for a stall that never saved one: what every stall had
+   * before weekly and yearly plans. The tick boxes edit this; turning on saves it with the switch.
+   */
+  const [intervals, setIntervalsState] = useState<PlanInterval[]>(['month'])
+  /** Beside the state, so `apply` (one function for the page's life) words a withdrawal right. */
+  const intervalsRef = useRef<PlanInterval[]>(['month'])
+  const setIntervals = useCallback((next: PlanInterval[]) => {
+    intervalsRef.current = next
+    setIntervalsState(next)
+  }, [])
+  /**
+   * The stall changed a tick box on this screen. Only then does turning on send frequencies: a
+   * stall that taps Turn on before its saved choice has been read must not overwrite it with this
+   * screen's default (payment-adapter keeps what it has when none are sent).
+   */
+  const intervalsTouched = useRef(false)
   /** The plan as last read, for `apply` without making it a new function per read. */
   const planRef = useRef<CardPaymentsPlan>('unknown')
   /**
@@ -185,16 +217,43 @@ export function PaymentsSettingsPage({
         instalmentsEligible: processorRef.current === 'stripe' && result.status.instalmentsEligible === true,
       })
 
-      if (change.kind === 'unchanged' && monthly.kind === 'unchanged') return
+      if (change.kind === 'unchanged' && monthly.kind === 'unchanged') {
+        // The offer survives this read. A stall that switched on before the switch was enforced has
+        // the published offer but no saved one, so every plan its buyers start would be refused. Its
+        // consent was given (disclosure and terms), so carry it over, signed here by the stall. Only
+        // when it NEVER saved one (no intervals: a saved row always has one): a stall that switched
+        // off here, whose publish then failed, must stay off, and its record catches up: a published
+        // offer the server refuses shows buyers a tab that can never start a plan (the staging e2e
+        // found this after an off saved outside the screen). An unreadable answer changes nothing.
+        if (afterCards.acceptsInstalments === true) {
+          void fetchStallInstalmentSettings(afterCards.pubkey).then(async (saved) => {
+            if (saved === null || saved.enabled || current.current.acceptsInstalments !== true) return
+            if (saved.intervals.length === 0) {
+              void saveStallInstalmentSettings({ enabled: true })
+              return
+            }
+            await publishRecord(
+              { ...current.current, acceptsInstalments: false },
+              `${paymentsTitle(saved.intervals)} are off. Plans already running carry on.`,
+            )
+          })
+        }
+        return
+      }
       const next = monthly.kind === 'republish' ? monthly.merchant : afterCards
+      // Withdrawn here too, where it is enforced, so a direct call cannot start a plan the screen
+      // just took away. Best effort: the published record is what this read is about.
+      if (current.current.acceptsInstalments === true && next.acceptsInstalments !== true) {
+        void saveStallInstalmentSettings({ enabled: false })
+      }
 
       await publishRecord(
         next,
         change.kind === 'republish'
           ? next.acceptsCards === true
             ? 'Shoppers can now buy your vouchers by card.'
-            : `Card payments are off: ${change.reason}.`
-          : `Monthly payments are off: ${monthly.kind === 'republish' ? monthly.reason : ''}.`,
+            : `Online payments are off: ${change.reason}.`
+          : `${paymentsTitle(intervalsRef.current)} are off: ${monthly.kind === 'republish' ? monthly.reason : ''}.`,
       )
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -232,15 +291,39 @@ export function PaymentsSettingsPage({
     }
   }
 
-  /** The stall's explicit opt-in (after the disclosure and terms) or opt-out. */
+  /**
+   * The stall's explicit opt-in (after the disclosure and terms) or opt-out.
+   *
+   * Saved to payment-adapter FIRST, because that is the switch plan start enforces; the published
+   * record only shows or hides "Pay monthly". Turning on stops if the save fails, so the tab is
+   * never shown for plans that would be refused. Turning off publishes regardless (hiding the tab
+   * is still right) and says the save must be retried, since plans could otherwise still start.
+   */
   const setMonthly = async (on: boolean) => {
     setBusy(true)
     setNote(null)
+    setError(null)
     try {
+      // Turning on saves the frequencies ticked in the disclosure with it. Turning off sends none,
+      // so the stall's choice is kept for the next time it turns them on.
+      const saved = await saveStallInstalmentSettings(
+        on && intervalsTouched.current ? { enabled: true, intervals } : { enabled: on },
+      )
+      if (saved.kind !== 'ok' && on) {
+        setError(saved.reason)
+        return
+      }
+      const offered = saved.kind === 'ok' && saved.value.intervals.length > 0 ? saved.value.intervals : intervals
+      if (saved.kind === 'ok' && saved.value.intervals.length > 0) setIntervals(saved.value.intervals)
       await publishRecord(
         { ...current.current, acceptsInstalments: on },
-        on ? 'Shoppers can now pay you monthly.' : 'Monthly payments are off. Plans already running carry on.',
+        on
+          ? `Shoppers can now pay you ${listWords(offered.map((i) => ADVERB[i].toLowerCase()))}.`
+          : `${paymentsTitle(offered)} are off. Plans already running carry on.`,
       )
+      if (saved.kind !== 'ok') {
+        setError(`${paymentsTitle(offered)} are hidden from shoppers, but could not be switched off everywhere. ${saved.reason}`)
+      }
       setOfferingMonthly(false)
       setTermsAccepted(false)
     } finally {
@@ -248,10 +331,63 @@ export function PaymentsSettingsPage({
     }
   }
 
-  /** "I already have a Stripe account": off to Stripe's consent page. */
-  const startOAuth = async () => {
+  /**
+   * A tick box changed. Before turning on, it only changes what the disclosure will save. While on,
+   * it is saved at once, where plan start enforces it: a frequency unticked here is refused to the
+   * next buyer who picks it, and plans already running at it carry on. At least one stays ticked
+   * (the last one's box is disabled), because "on, but at no frequency" offers nothing.
+   */
+  const toggleInterval = async (interval: PlanInterval, ticked: boolean) => {
+    // From the ref, not the render: two quick ticks must build on each other.
+    const before = intervalsRef.current
+    const next = PLAN_INTERVALS.filter((i) => (i === interval ? ticked : before.includes(i)))
+    if (next.length === 0) return
+    intervalsTouched.current = true
+    if (current.current.acceptsInstalments !== true) {
+      setIntervals(next)
+      return
+    }
+    setIntervals(next)
     setBusy(true)
     setNote(null)
+    setError(null)
+    try {
+      const saved = await saveStallInstalmentSettings({ enabled: true, intervals: next })
+      const confirm = (inForce: PlanInterval[]) => {
+        setIntervals(inForce)
+        setNote(`Shoppers can now pay you ${listWords(inForce.map((i) => ADVERB[i].toLowerCase()))}.`)
+      }
+      if (saved.kind === 'ok') {
+        confirm(saved.value.intervals.length > 0 ? saved.value.intervals : next)
+      } else {
+        // A failed answer is not proof nothing changed (staging: the save landed, the answer was
+        // lost, and the screen put back a box the server had already taken away). Ask what is in
+        // force and show that; only an unreadable answer falls back to what was there before.
+        const inForce = await fetchStallInstalmentSettings(merchant.pubkey).catch(() => null)
+        if (inForce !== null && inForce.enabled && inForce.intervals.join() === next.join()) {
+          confirm(inForce.intervals)
+        } else {
+          setIntervals(inForce !== null && inForce.intervals.length > 0 ? inForce.intervals : before)
+          setError(saved.reason)
+        }
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /**
+   * "Connect to Stripe": off to Stripe's consent page, where a stall with an account logs
+   * in and one without creates it there. The stall then owns a Standard account and pays its own
+   * fees, which is also what monthly payments need, so Imani no longer offers to create one itself.
+   * A deployment without OAuth configured (`OAUTH_DISABLED`) falls back to hosted onboarding in the
+   * same tap, so Connect always leads somewhere.
+   */
+  const startOAuth = async () => {
+    if (oauthDisabled) return act(connectStripe, true)
+    setBusy(true)
+    setNote(null)
+    let fallBack = false
     try {
       const result = await startStripeOAuth()
       if (result.kind === 'ok') {
@@ -261,12 +397,15 @@ export function PaymentsSettingsPage({
       if (result.kind === 'refused' && result.code === 'OAUTH_DISABLED') {
         // Not an error: this route simply is not offered here.
         setOauthDisabled(true)
-        return
+        fallBack = true
+      } else {
+        setError(refusalWords(result))
       }
-      setError(refusalWords(result))
     } finally {
       setBusy(false)
     }
+    // Outside the try, after busy is cleared: `act` sets its own.
+    if (fallBack) await act(connectStripe, true)
   }
 
   useEffect(() => {
@@ -279,6 +418,19 @@ export function PaymentsSettingsPage({
       cancelled = true
     }
   }, [merchant.acceptsInstalments, merchant.pubkey])
+
+  // The stall's saved frequencies, for the tick boxes. Read whether or not it is on, so a stall
+  // that turned off and comes back finds the choice it made. Unreadable or never saved: monthly.
+  useEffect(() => {
+    let cancelled = false
+    void fetchStallInstalmentSettings(merchant.pubkey).then((saved) => {
+      // A box ticked before this landed is the stall's newer choice: never overwrite it.
+      if (!cancelled && !intervalsTouched.current && saved !== null && saved.intervals.length > 0) setIntervals(saved.intervals)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [merchant.pubkey, setIntervals])
 
   useEffect(() => {
     // On mount, and after Stripe redirects back. `refresh` re-reads Stripe
@@ -404,7 +556,7 @@ export function PaymentsSettingsPage({
     return (
       <Screen>
         <BackLink to="/settings" label="Settings" />
-        <PageHeader title="Card payments" />
+        <PageHeader title="Online payments" />
         {/* Kept on the locked screen: a Starter stall that just disconnected lands here, and must
             still be told whether its withdrawal reached the relays. */}
         {error && (
@@ -425,7 +577,7 @@ export function PaymentsSettingsPage({
   return (
     <Screen>
       <BackLink to="/settings" label="Settings" />
-      <PageHeader title="Card payments" />
+      <PageHeader title="Online payments" />
 
       <p className="mb-6 text-[15px] leading-relaxed text-mono-500">
         Let shoppers buy your vouchers by card. You are paid directly by {name},
@@ -449,7 +601,7 @@ export function PaymentsSettingsPage({
         <div data-testid="card-payments-not-in-plan" className="mb-6 flex gap-2 rounded-xl bg-amber-50 p-3 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <p className="text-sm leading-relaxed">
-            Card payments are part of {CARD_PAYMENTS_PLAN_NAME} and above, so shoppers cannot buy your
+            Online payments are part of {CARD_PAYMENTS_PLAN_NAME} and above, so shoppers cannot buy your
             vouchers by card on your current plan. Vouchers you have already sold are not affected.{' '}
             <Link to="/settings/subscription" className="font-medium underline">
               See plans
@@ -477,7 +629,7 @@ export function PaymentsSettingsPage({
       <div className="mb-6 rounded-2xl border border-mono-200 p-4 dark:border-mono-800">
         <p className="text-[17px] font-semibold tracking-[-0.01em]">
           {offering
-            ? 'Taking card payments'
+            ? 'Taking online payments'
             : live && notInPlan
               ? `${name} connected`
               : live
@@ -490,7 +642,7 @@ export function PaymentsSettingsPage({
           {offering
             ? `Paid in ${status?.defaultCurrency?.toUpperCase() ?? 'your account currency'}.`
             : live && notInPlan
-              ? 'Card payments are off on your current plan.'
+              ? 'Online payments are off on your current plan.'
               : live
                 ? 'Waiting for your plan to be checked.'
                 : connected
@@ -513,7 +665,7 @@ export function PaymentsSettingsPage({
       {/* The mismatch that would otherwise be found by a customer's failed
           payment. imani-woo ADR 0005: a coupon cannot split across currencies,
           so a session priced in one and a coupon issued in another cannot both
-          be right. Card payments stay off until they agree.
+          be right. Online payments stay off until they agree.
 
           Amber and this exact shape because TerminalsPage says a consequence
           the same way — two warnings in one app that looked different would
@@ -523,7 +675,7 @@ export function PaymentsSettingsPage({
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <p className="text-sm leading-relaxed">
             Your vouchers are in {merchant.issuanceCurrency.toUpperCase()} but your {name}{' '}
-            account pays in {status?.defaultCurrency?.toUpperCase()}. Card payments stay off
+            account pays in {status?.defaultCurrency?.toUpperCase()}. Online payments stay off
             until these match. Change your voucher currency in Your business, or use a{' '}
             {name} account in {merchant.issuanceCurrency.toUpperCase()}.
           </p>
@@ -542,10 +694,10 @@ export function PaymentsSettingsPage({
         <div className="mb-6">
           <p className="mb-3 text-[15px] leading-relaxed text-mono-500" data-testid="monthly-eligibility">
             {eligible ? (
-              'Monthly payments are available.'
+              `${paymentsTitle(intervals)} are available.`
             ) : status?.instalmentsEligibilityKnown ? (
               <>
-                Your Stripe account setup means monthly payments aren&rsquo;t available.{' '}
+                Your Stripe account setup means {paymentsNoun(intervals)} aren&rsquo;t available.{' '}
                 <details className="inline">
                   <summary className="inline cursor-pointer underline">Why?</summary>
                   <span className="block">
@@ -560,8 +712,12 @@ export function PaymentsSettingsPage({
           </p>
 
           <Switch
-            label="Monthly payments"
-            hint="Let customers pay you a set amount each month and get a voucher each time."
+            label={paymentsTitle(intervals)}
+            hint={
+              isMonthlyOnly(intervals)
+                ? 'Let customers pay you a set amount each month and get a voucher each time.'
+                : `Let customers pay you a set amount ${listWords(intervals.map((i) => `each ${i}`))} and get a voucher each time.`
+            }
             checked={monthlyOn || offeringMonthly}
             disabled={busy || (!monthlyOn && !canOfferMonthly)}
             onChange={(on) => {
@@ -576,10 +732,14 @@ export function PaymentsSettingsPage({
             }}
           />
 
+          {(monthlyOn || offeringMonthly) && (
+            <IntervalChoice intervals={intervals} on={monthlyOn} disabled={busy} onToggle={(i, ticked) => void toggleInterval(i, ticked)} />
+          )}
+
           {offeringMonthly && !monthlyOn && (
             <div className="expand-row mt-3 rounded-xl bg-mono-100 p-4 text-sm leading-relaxed dark:bg-mono-900">
               <p className="mb-2">
-                <strong>You pay Stripe&rsquo;s fees, not Imani.</strong> Each monthly payment costs about 1.5% + 20p
+                <strong>You pay Stripe&rsquo;s fees, not Imani.</strong> Each {isMonthlyOnly(intervals) ? 'monthly ' : ''}payment costs about 1.5% + 20p
                 to process, plus 0.7% for recurring billing. On a £40 payment that is roughly £1.08 (2.7%). Small
                 payments cost proportionally more, so the minimum is £20.
               </p>
@@ -589,7 +749,7 @@ export function PaymentsSettingsPage({
                 reserve.
               </p>
               <p className="mb-3">
-                <strong>A customer can stop at any time.</strong> Monthly payments are a convenience, not a contract.
+                <strong>A customer can stop at any time.</strong> {paymentsTitle(intervals)} are a convenience, not a contract.
                 Vouchers already issued stay valid.
               </p>
               <label className="mb-3 flex items-start gap-2">
@@ -599,20 +759,16 @@ export function PaymentsSettingsPage({
                   checked={termsAccepted}
                   onChange={(e) => setTermsAccepted(e.target.checked)}
                 />
-                <span>I&rsquo;ve read and accept the monthly payments terms.</span>
+                <span>I&rsquo;ve read and accept the {paymentsNoun(intervals)} terms.</span>
               </label>
               <Button size="sm" disabled={busy || !termsAccepted} onClick={() => setMonthly(true)}>
-                Turn on monthly payments
+                Turn on {paymentsNoun(intervals)}
               </Button>
             </div>
           )}
 
           {monthlyOn && summary !== null && (
-            <p className="mt-3 text-[15px] leading-relaxed text-mono-500">
-              {summary.activePlans} {summary.activePlans === 1 ? 'person pays' : 'people pay'} you monthly
-              {summary.monthlyTotals.length > 0 &&
-                `, ${summary.monthlyTotals.map((t) => formatMoney(t.amountMinor, t.currency)).join(' + ')} a month`}
-            </p>
+            <p className="mt-3 text-[15px] leading-relaxed text-mono-500">{summaryLine(summary)}</p>
           )}
         </div>
       )}
@@ -646,28 +802,23 @@ export function PaymentsSettingsPage({
           </fieldset>
         )}
 
-        {/* Stripe: two routes (monthly payments spec, "Connect: two routes"). The stall's own
-            account first, unless the deployment has not configured OAuth. */}
-        {!connected && !notInPlan && stripe && !oauthDisabled && (
-          <Button size="lg" disabled={busy} onClick={startOAuth}>
-            <CreditCard className="mr-2 h-5 w-5" aria-hidden /> I already have a Stripe account
-          </Button>
+        {/* One route: the stall's own Stripe account. Stripe's page lets someone without one create
+            it there, so "Create a Stripe account" (an account Imani creates) is no longer offered.
+            Stalls that already have one keep it: Finish setting up below still serves them. */}
+        {!connected && !notInPlan && stripe && (
+          <>
+            <Button size="lg" disabled={busy} onClick={() => void startOAuth()} aria-describedby="stripe-connect-hint">
+              <ProcessorLogo processor="stripe" className="mr-2 h-5 w-5" /> Connect to Stripe
+            </Button>
+            <p id="stripe-connect-hint" className="text-sm text-mono-500">
+              No Stripe account? You can create one on the next screen.
+            </p>
+          </>
         )}
 
-        {!connected && !notInPlan && (
-          <Button
-            size="lg"
-            variant={stripe && !oauthDisabled ? 'outline' : undefined}
-            disabled={busy}
-            onClick={() => act(processor === 'paypal' ? connectPaypal : connectStripe, true)}
-          >
-            {stripe && !oauthDisabled ? (
-              'Create a Stripe account'
-            ) : (
-              <>
-                <CreditCard className="mr-2 h-5 w-5" aria-hidden /> Connect {name}
-              </>
-            )}
+        {!connected && !notInPlan && !stripe && (
+          <Button size="lg" disabled={busy} onClick={() => act(connectPaypal, true)}>
+            <ProcessorLogo processor="paypal" className="mr-2 h-5 w-5" /> Connect to {name}
           </Button>
         )}
 
@@ -709,12 +860,12 @@ export function PaymentsSettingsPage({
             aria-describedby={plansRunning ? 'stop-blocked-reason' : undefined}
             onClick={() => setConfirming(true)}
           >
-            Stop taking card payments
+            Stop taking online payments
           </Button>
         )}
         {connected && plansRunning && (
           <p id="stop-blocked-reason" className="text-sm leading-relaxed text-mono-500">
-            You have monthly payments running. Ask those customers to stop them, or stop them in Stripe, first.
+            You have {paymentsNoun(intervals)} running. Ask those customers to stop them, or stop them in Stripe, first.
           </p>
         )}
       </div>
@@ -733,12 +884,12 @@ export function PaymentsSettingsPage({
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <p className="text-sm leading-relaxed">
               Shoppers will stop seeing a Buy button straight away. Vouchers you
-              have already sold are not affected. Imani stops offering card payments for you.
+              have already sold are not affected. Imani stops offering online payments for you.
               {stripe && (
                 <>
                   {' '}If you want to connect a different Stripe account, stop first, then connect again.
-                  Your earlier Stripe account stays in your Stripe login. Choose I already have a
-                  Stripe account to use it again.
+                  Your earlier Stripe account stays in your Stripe login. Choose Connect to Stripe to
+                  use it again.
                   {oauth && ' You can also remove Imani in Stripe, under connected apps.'}
                 </>
               )}
@@ -823,7 +974,7 @@ function LockedCardPayments({ busy, name, onCheckAgain }: { busy: boolean; name:
         Shoppers buy your vouchers by card and you are paid directly by {name}, into your own account.
       </p>
       <p className="mt-3 text-sm leading-relaxed text-mono-500">
-        Card payments are part of {CARD_PAYMENTS_PLAN_NAME} and above. Upgrade to connect {name}.
+        Online payments are part of {CARD_PAYMENTS_PLAN_NAME} and above. Upgrade to connect {name}.
       </p>
       <Link to="/settings/subscription" className="mt-6 block w-full">
         <Button className="w-full">See plans</Button>
@@ -832,5 +983,51 @@ function LockedCardPayments({ busy, name, onCheckAgain }: { busy: boolean; name:
         Check again
       </Button>
     </div>
+  )
+}
+
+/**
+ * Weekly, Monthly, Yearly: which the stall offers. Real checkboxes, so each is announced with its
+ * state; the last one ticked cannot be unticked (an offer at no frequency is no offer).
+ */
+function IntervalChoice({
+  intervals,
+  on,
+  disabled,
+  onToggle,
+}: {
+  intervals: readonly PlanInterval[]
+  /** Already offered (not just being set up): unticking the last one would mean switching off. */
+  on: boolean
+  disabled: boolean
+  onToggle: (interval: PlanInterval, ticked: boolean) => void
+}) {
+  return (
+    <fieldset className="mt-3" data-testid="instalment-intervals">
+      <legend className="mb-2 text-sm font-medium">Customers can pay</legend>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        {PLAN_INTERVALS.map((i) => {
+          const ticked = intervals.includes(i)
+          const last = ticked && intervals.length === 1
+          return (
+            <label key={i} className="flex items-center gap-2 text-[15px]">
+              <input
+                type="checkbox"
+                checked={ticked}
+                disabled={disabled || last}
+                aria-describedby={last ? 'instalment-intervals-last' : undefined}
+                onChange={(e) => onToggle(i, e.target.checked)}
+              />
+              {ADVERB[i]}
+            </label>
+          )
+        })}
+      </div>
+      {intervals.length === 1 && (
+        <p id="instalment-intervals-last" className="mt-1 text-xs text-mono-500">
+          {on ? 'Keep at least one. To stop offering them, turn the switch off.' : 'Choose at least one.'}
+        </p>
+      )}
+    </fieldset>
   )
 }

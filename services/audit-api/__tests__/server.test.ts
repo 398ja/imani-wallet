@@ -292,6 +292,77 @@ describe('one merchant, by ledger key', () => {
     expect(status).toBe(200)
     expect(body.redemptions).toBe(0)
   })
+
+  const pubA = () =>
+    import('@noble/curves/secp256k1.js').then(({ schnorr }) =>
+      Buffer.from(schnorr.getPublicKey(LEDGER_A)).toString('hex'),
+    )
+
+  it('accepts an uppercase ledger id (regression: it matched nothing)', async () => {
+    relayEvents = [attest(LEDGER_A, N1)]
+    const { body } = await get(`/api/v1/audit/ledger/${(await pubA()).toUpperCase()}`)
+    expect(body.redemptions).toBe(1)
+    expect(body.ledgerPubkey).toBe(await pubA())
+  })
+
+  it('is not truncated by other stalls filling the shared page (regression)', async () => {
+    // The shared snapshot is capped at AUDIT_FETCH_LIMIT=3 in this file. Other
+    // stalls' newer events used to push this ledger out of the audit entirely.
+    relayEvents = [
+      attest(LEDGER_B, '3'.repeat(64)),
+      attest(LEDGER_B, '4'.repeat(64)),
+      attest(LEDGER_B, '5'.repeat(64)),
+      attest(LEDGER_A, N1, { createdAt: Math.floor(Date.now() / 1000) - 60 }),
+    ]
+    const { body } = await get(`/api/v1/audit/ledger/${await pubA()}`)
+    expect(body.redemptions).toBe(1)
+  })
+
+  it('carries refused, duplicates, period and coverage beside the original fields', async () => {
+    relayEvents = [attest(LEDGER_A, N1), attest(LEDGER_B, N1, { commitment: commitment('9') })]
+    const { status, body } = await get(`/api/v1/audit/ledger/${await pubA()}?since=0`)
+    expect(status).toBe(200)
+    for (const field of ['ledgerPubkey', 'redemptions', 'units', 'conflicts', 'attestations']) {
+      expect(body).toHaveProperty(field)
+    }
+    expect(body.refused).toEqual([])
+    expect(body.conflictsWithOtherLedgers).toBe(1)
+    expect(body.period).toEqual({ since: 0 })
+    expect(body.coverage).toMatchObject({ stale: false, crossCheckComplete: true })
+    expect(typeof body.coverage.fetchedAt).toBe('number')
+  })
+
+  it.each(['since=x', 'since=9&until=1'])('refuses a bad period (%s) with 400', async (q) => {
+    const { status } = await get(`/api/v1/audit/ledger/${await pubA()}?${q}`)
+    expect(status).toBe(400)
+  })
+
+  it('serves the last read marked stale when the relay fails, and 503 with none', async () => {
+    relayEvents = [attest(LEDGER_A, N1)]
+    const key = await pubA()
+    await get(`/api/v1/audit/ledger/${key}`)
+    vi.setSystemTime(new Date(Date.now() + 60_000))
+    relayThrows = true
+    const stale = await get(`/api/v1/audit/ledger/${key}`)
+    expect(stale.status).toBe(200)
+    expect(stale.body.redemptions).toBe(1)
+    expect(stale.body.coverage.stale).toBe(true)
+    const none = await get(`/api/v1/audit/ledger/${'d'.repeat(64)}`)
+    expect(none.status).toBe(503)
+  })
+
+  it('replaces its cached read on refresh (regression: the first read stuck)', async () => {
+    const key = await pubA()
+    relayEvents = [attest(LEDGER_A, N1)]
+    await get(`/api/v1/audit/ledger/${key}`)
+    vi.setSystemTime(new Date(Date.now() + 60_000))
+    relayEvents = [attest(LEDGER_A, N1), attest(LEDGER_A, N2)]
+    expect((await get(`/api/v1/audit/ledger/${key}`)).body.redemptions).toBe(2)
+    vi.setSystemTime(new Date(Date.now() + 60_000))
+    relayThrows = true
+    // The stale answer is the latest good read, not the first one.
+    expect((await get(`/api/v1/audit/ledger/${key}`)).body.redemptions).toBe(2)
+  })
 })
 
 describe('when the relay is down', () => {

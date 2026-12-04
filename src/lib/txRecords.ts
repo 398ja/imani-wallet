@@ -66,6 +66,8 @@ export type HistoryContent = Nip60HistoryContent & {
    */
   cashback_id?: string
   claim_code?: string
+  /** A Cashlink's voucher validity in days at creation (`voucherValidityDays`). */
+  voucher_validity_days?: number
   /**
    * The issuance evidence, on the stall's own `issued` rows.
    *
@@ -237,6 +239,7 @@ export function toContent(tx: WalletTransaction): HistoryContent {
     bundle_id: tx.bundleId,
     cashback_id: tx.cashbackId,
     claim_code: tx.claimCode,
+    voucher_validity_days: tx.voucherValidityDays,
     issuance_warrant: tx.issuanceWarrant,
     sale_voucher_ids: tx.saleVoucherIds,
     cash_attestation: tx.cashAttestation,
@@ -288,6 +291,7 @@ export function toRow(id: string, content: HistoryContent): TransactionRow {
     bundleId: content.bundle_id,
     cashbackId: content.cashback_id,
     claimCode: content.claim_code,
+    voucherValidityDays: content.voucher_validity_days,
     // Restored so a recovered history can still be audited. Absent on every
     // row written before this shipped, which reads as "not checked" rather
     // than as a failure - see validationStatus.

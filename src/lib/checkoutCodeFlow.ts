@@ -770,7 +770,7 @@ export type NoticeOutcome = 'handled' | 'ignored' | 'retry'
 
 const money = (record: CheckoutCodeRecord, minor: number): string => {
   try {
-    return new Intl.NumberFormat('en', { style: 'currency', currency: record.unit, minimumFractionDigits: record.decimals }).format(minor / 10 ** record.decimals)
+    return new Intl.NumberFormat('en', { style: 'currency', currency: record.unit, currencyDisplay: 'narrowSymbol', minimumFractionDigits: record.decimals }).format(minor / 10 ** record.decimals)
   } catch {
     return `${(minor / 10 ** record.decimals).toFixed(record.decimals)} ${record.unit}`
   }

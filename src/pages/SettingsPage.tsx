@@ -123,8 +123,8 @@ export function SettingsPage({
               <SettingRow
                 to="/settings/payments"
                 icon={CreditCard}
-                label="Card payments"
-                hint="Take card payments for your vouchers"
+                label="Online payments"
+                hint="Take online payments for your vouchers"
               />
             )}
             {stallPubkey ? <OnlineShopRow stallPubkey={stallPubkey} status={status} /> : null}
@@ -191,8 +191,8 @@ function CardPaymentsRow({
     <SettingRow
       to="/settings/payments"
       icon={CreditCard}
-      label="Card payments"
-      hint={locked ? `Available on ${CARD_PAYMENTS_PLAN_NAME}` : 'Take card payments for your vouchers'}
+      label="Online payments"
+      hint={locked ? `Available on ${CARD_PAYMENTS_PLAN_NAME}` : 'Take online payments for your vouchers'}
       locked={locked}
     />
   )
@@ -283,7 +283,16 @@ function FleetRow() {
 function MonthlyPaymentsRow({ pubkey }: { pubkey?: string }) {
   const { plans } = useInstalmentPlans(pubkey)
   if (plans === null || plans.length === 0) return null
-  return <SettingRow to="/settings/monthly-payments" icon={CalendarClock} label="Monthly payments" hint="Stalls you pay each month" />
+  // Monthly words while every plan is monthly, as before; "Regular payments" once any is not.
+  const monthly = plans.every((p) => p.interval === 'month')
+  return (
+    <SettingRow
+      to="/settings/monthly-payments"
+      icon={CalendarClock}
+      label={monthly ? 'Monthly payments' : 'Regular payments'}
+      hint={monthly ? 'Stalls you pay each month' : 'Stalls you pay regularly'}
+    />
+  )
 }
 
 /** The row into Settings → About. Shared with the terminal's Settings, so every role has the same one. */

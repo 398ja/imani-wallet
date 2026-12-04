@@ -216,7 +216,11 @@ export function sortCoupons(rows: VoucherRow[], mode: CouponSort): VoucherRow[] 
 
 /** Unspent coupons past their expiry, across every stall. */
 function expiredRows(rows: VoucherRow[], now: number): VoucherRow[] {
-  return spendable(rows).filter((row) => expiryState(row, now).kind === 'expired')
+  // `expiryState(row, now).kind === 'expired'`, without formatting a date and a label per row.
+  return spendable(rows).filter((row) => {
+    const expiresAt = toEpochMs(row.expires_at)
+    return expiresAt !== undefined && expiresAt - now <= 0
+  })
 }
 
 /**

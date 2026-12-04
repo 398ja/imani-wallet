@@ -48,7 +48,10 @@ function routeFor(url: string): ProxyRule | undefined {
   return rules[0]?.[1]
 }
 
-export async function serve(dist: string, { withGateway = false } = {}): Promise<Site> {
+export async function serve(
+  dist: string,
+  { withGateway = false, origin }: { withGateway?: boolean; origin?: string } = {},
+): Promise<Site> {
   const server = createServer(async (req, res) => {
     const url = req.url ?? '/'
     const rule = withGateway ? routeFor(url) : undefined
@@ -154,10 +157,16 @@ export async function serve(dist: string, { withGateway = false } = {}): Promise
     }
   })
 
-  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', () => ok()))
+  // A fixed origin when asked for one: NIP-98 signatures cover the URL, and
+  // the gateway compares them to its configured public origin.
+  const fixed = origin ? new URL(origin) : undefined
+  await new Promise<void>((ok, no) => {
+    server.once('error', no)
+    server.listen(fixed ? Number(fixed.port) : 0, fixed ? fixed.hostname : '127.0.0.1', () => ok())
+  })
   const port = (server.address() as { port: number }).port
   return {
-    url: `http://127.0.0.1:${port}`,
+    url: fixed ? fixed.origin : `http://127.0.0.1:${port}`,
     close: () => new Promise<void>((done) => server.close(() => done())),
   }
 }
