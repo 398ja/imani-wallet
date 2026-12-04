@@ -939,6 +939,21 @@ export function buildReceivedTransaction(input: {
 }
 
 /**
+ * C2B: a customer paying a business. On the stall's own record that is an incoming row of the
+ * stall's own voucher (a stall only ever accepts what it issued). The customer's identity is
+ * withheld from the stall's screens on these rows: it stays on the stored row (`counterparty`),
+ * only the display drops it. C2C and B2C rows keep naming the sender.
+ */
+export function isC2B(tx: Pick<WalletTransaction, 'direction' | 'merchantId'>, viewer?: string): boolean {
+  return viewer !== undefined && viewer !== '' && tx.direction === 'in' && tx.merchantId === viewer
+}
+
+/** Same rule for a voucher that just arrived, before it is a transaction row. */
+export function isC2BArrival(issuer: string | undefined, recipient: string | undefined): boolean {
+  return !!issuer && !!recipient && issuer.toLowerCase() === recipient.toLowerCase()
+}
+
+/**
  * Who is on the other side of this movement, and what to call them.
  *
  * `counterparty` is that person by construction — the sender of an arriving
@@ -961,6 +976,7 @@ export function otherParty(
   const ownStall = pubkey !== undefined && tx.merchantId === pubkey
   // A gift link's counterparty is the link key, which names nobody: the Link section says who it is.
   if (tx.link && !ownStall) return undefined
+  if (isC2B(tx, pubkey)) return undefined
   const who = ownStall || tx.type === 'sent' ? tx.counterparty : (tx.merchantId ?? tx.counterparty)
   if (!who) return undefined
   // Only one kind of person is ever across the counter from your own stall.

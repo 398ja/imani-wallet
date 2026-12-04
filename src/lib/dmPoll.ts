@@ -467,6 +467,7 @@ function toArrivedVoucher(voucher: Voucher): ArrivedVoucher {
     face_unit: v.face_unit,
     face_decimals: v.face_decimals,
     sender_pubkey: v.sender_pubkey,
+    merchant_id: v.merchant_id,
     memo: v.memo,
   }
 }

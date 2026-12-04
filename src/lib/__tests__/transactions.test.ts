@@ -274,13 +274,12 @@ describe('otherParty', () => {
       ...over,
     }) as WalletTransaction
 
-  it('names the customer on a redemption taken at my own till', () => {
-    // The reported bug: merchantId is ME here, so reading the other party off
-    // it put my own stall's name on every redemption I accepted.
-    expect(otherParty(tx({ merchantId: ME, counterparty: CUSTOMER }), ME)).toEqual({
-      pubkey: CUSTOMER,
-      label: 'Customer',
-    })
+  it('names nobody on a redemption taken at my own till (c2b privacy)', () => {
+    // Neither my own stall (the old bug) nor the customer: a stall is not shown
+    // who paid it. The row still carries the customer as `counterparty`.
+    const row = tx({ merchantId: ME, counterparty: CUSTOMER })
+    expect(otherParty(row, ME)).toBeUndefined()
+    expect(row.counterparty).toBe(CUSTOMER)
   })
 
   it('names the customer on a coupon I issued', () => {
