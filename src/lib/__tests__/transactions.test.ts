@@ -282,10 +282,10 @@ describe('otherParty', () => {
     expect(row.counterparty).toBe(CUSTOMER)
   })
 
-  it('names the customer on a coupon I issued', () => {
-    expect(
-      otherParty(tx({ type: 'issued', direction: 'out', merchantId: ME, counterparty: CUSTOMER }), ME),
-    ).toEqual({ pubkey: CUSTOMER, label: 'Customer' })
+  it('withholds the customer on a coupon I issued (C2B privacy), keeping them on the row', () => {
+    const row = tx({ type: 'issued', direction: 'out', merchantId: ME, counterparty: CUSTOMER })
+    expect(otherParty(row, ME)).toBeUndefined()
+    expect(row.counterparty).toBe(CUSTOMER)
   })
 
   it('names the stall on a coupon I hold as a customer', () => {
