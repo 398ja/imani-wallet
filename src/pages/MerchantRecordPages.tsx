@@ -26,6 +26,9 @@ import {
   Switch,
   SegmentedControl,
   Tag,
+  TagList,
+  FilterArea,
+  NO_MATCH,
 } from '../components/ui'
 import { present } from '../lib/detailRows'
 import { useVoucherLedgerStatus, type VoucherLedgerState } from '../hooks/useVoucherLedgerStatus'
@@ -59,6 +62,13 @@ import {
   voucherKindOf,
   type VoucherFilters,
 } from '../lib/voucherFilters'
+import {
+  DEFAULT_TRANSACTION_FILTERS,
+  entryCounts,
+  entryPaidBy,
+  filterEntries,
+  type TransactionFilters,
+} from '../lib/transactionFilters'
 import { ClaimedPie } from '../components/ui/ClaimedPie'
 import { claimedMap, claimedPercent, pieExpiry } from '../lib/claimedPie'
 import {
@@ -178,8 +188,19 @@ export function MerchantTransactionsPage() {
   // One line per payment, as on the customer's list (#106). Display only: the
   // claims and request settlement read the flat rows, never these entries.
   const entries = useMemo(() => (transactions ? groupHistory(transactions) : null), [transactions])
-  const { visible, page, pageCount, setPage } = usePagination(entries ?? [])
+  // Direction and Paid by, as on the Vouchers list (#724). Not remembered: this list never was
+  // filtered before, and opening it on everything is the behaviour merchants know.
+  const [filters, setFilters] = useState<TransactionFilters>(DEFAULT_TRANSACTION_FILTERS)
+  const shown = useMemo(() => (entries ? filterEntries(entries, filters) : null), [entries, filters])
+  const counts = useMemo(() => entryCounts(entries ?? [], filters), [entries, filters])
+  // Paid by only says something when a sale here does: a control that changes nothing is noise.
+  const anyRail = useMemo(() => (entries ?? []).some((e) => entryPaidBy(e) !== undefined), [entries])
+  const { visible, page, pageCount, setPage } = usePagination(shown ?? [])
   const navigate = useNavigate()
+  const choose = (next: TransactionFilters) => {
+    setFilters(next)
+    setPage(1)
+  }
 
   return (
     <ListFrame
@@ -189,14 +210,47 @@ export function MerchantTransactionsPage() {
       // This route is the owner's alone (App.tsx), and checking moves nothing, so it is never gated
       // or disabled.
       header={
-        <Button variant="outline" className="mb-4 w-full" onClick={() => navigate('/receipts/scan')}>
-          <ReceiptText className="mr-2 h-5 w-5" aria-hidden /> Check a receipt
-        </Button>
+        <>
+          <Button variant="outline" className="mb-4 w-full" onClick={() => navigate('/receipts/scan')}>
+            <ReceiptText className="mr-2 h-5 w-5" aria-hidden /> Check a receipt
+          </Button>
+          {entries !== null && entries.length > 0 && (
+            <FilterArea
+              controls={
+                <>
+                  <SegmentedControl
+                    label="Direction"
+                    value={filters.direction}
+                    onChange={(direction) => choose({ ...filters, direction })}
+                    options={[
+                      { value: 'all', label: 'All', count: counts.direction.all },
+                      { value: 'in', label: 'Money in', count: counts.direction.in },
+                      { value: 'out', label: 'Money out', count: counts.direction.out },
+                    ]}
+                  />
+                  {anyRail && (
+                    <SegmentedControl
+                      label="Paid by"
+                      value={filters.paid}
+                      onChange={(paid) => choose({ ...filters, paid })}
+                      options={[
+                        { value: 'all', label: 'All', count: counts.paid.all },
+                        { value: 'card', label: 'Card', count: counts.paid.card },
+                        { value: 'counter', label: 'At the counter', count: counts.paid.counter },
+                      ]}
+                    />
+                  )}
+                </>
+              }
+            />
+          )}
+        </>
       }
+      // Follows the filters, as on Vouchers: the heading counts what the list shows.
       subtitle={
-        entries === null
+        shown === null
           ? 'Loading…'
-          : `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`
+          : `${shown.length} ${shown.length === 1 ? 'entry' : 'entries'}`
       }
       footer={<Pagination page={page} pageCount={pageCount} onPage={setPage} />}
     >
@@ -204,12 +258,23 @@ export function MerchantTransactionsPage() {
         <EmptyRow>Loading…</EmptyRow>
       ) : transactions.length === 0 ? (
         <EmptyRow>Nothing yet. Sales and redemptions show up here.</EmptyRow>
+      ) : shown !== null && shown.length === 0 ? (
+        <EmptyRow>{NO_MATCH}</EmptyRow>
       ) : (
         // The same row component the customer screens use, so a movement looks
-        // identical wherever it is listed.
-        visible.map((entry) => (
-          <HistoryListItem key={entryKey(entry)} entry={entry} />
-        ))
+        // identical wherever it is listed; the merchant's tags ride in its slot.
+        // Keyed by the filter too, so a switch cross-fades the new set in.
+        visible.map((entry) => {
+          const paidBy = entryPaidBy(entry)
+          return (
+            <div key={`${filters.direction}:${filters.paid}:${entryKey(entry)}`} className="swap-in">
+              <HistoryListItem
+                entry={entry}
+                tags={paidBy ? <TagList><PaidTag paidBy={paidBy} /></TagList> : undefined}
+              />
+            </div>
+          )
+        })
       )}
     </ListFrame>
   )
@@ -330,8 +395,9 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
             (includeExpired ? '' : ' still valid')
       }
       header={
-        <div className="mb-4 space-y-3">
-          <div className="space-y-2">
+        <FilterArea
+          controls={
+            <>
             <SegmentedControl
               label="Type"
               value={filters.type}
@@ -352,7 +418,9 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
                 { value: 'counter', label: 'At the counter', count: counts.paid.counter },
               ]}
             />
-          </div>
+            </>
+          }
+        >
         {/* Rendered only when there ARE expired vouchers. A switch that changes
             nothing teaches a merchant that this control does nothing, and its
             presence is itself the signal that there is something behind it. */}
@@ -372,14 +440,14 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
             />
           </div>
         ) : null}
-        </div>
+        </FilterArea>
       }
       footer={<Pagination page={page} pageCount={pageCount} onPage={setPage} />}
     >
       {issued === null ? (
         <EmptyRow>Loading…</EmptyRow>
       ) : issued.length === 0 && filtering && unfiltered !== null && unfiltered.length > 0 ? (
-        <EmptyRow>Nothing matches these filters.</EmptyRow>
+        <EmptyRow>{NO_MATCH}</EmptyRow>
       ) : issued.length === 0 ? (
         <EmptyRow>
           {expiredCount > 0 && !includeExpired
@@ -1151,10 +1219,10 @@ function IssuedCouponRow({
           {tx.memo || 'Voucher issued'}
         </p>
         {tags && (
-          <span className="mt-1 flex gap-1">
+          <TagList>
             <Tag>{voucherKindOf(tx) === 'cashlink' ? 'Cashlink' : 'Voucher'}</Tag>
-            {paidBy && <Tag>{paidBy === 'card' ? 'Card' : 'Counter'}</Tag>}
-          </span>
+            {paidBy && <PaidTag paidBy={paidBy} />}
+          </TagList>
         )}
         <p className="truncate text-sm text-mono-500">
           {/*
@@ -1197,4 +1265,9 @@ function IssuedCouponRow({
       </div>
     </div>
   )
+}
+
+/** Card or Counter, the same words on every merchant list. */
+function PaidTag({ paidBy }: { paidBy: 'card' | 'counter' }) {
+  return <Tag>{paidBy === 'card' ? 'Card' : 'Counter'}</Tag>
 }
