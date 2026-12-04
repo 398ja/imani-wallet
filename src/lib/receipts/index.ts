@@ -314,7 +314,28 @@ export function listReceipts(): Promise<ReceiptView[]> {
 
 /** The receipt of one transaction row, or null when it has none. */
 export function receiptForTransaction(txId: string): Promise<ReceiptView | null> {
-  return withPorts(null, async (p) => (await allViews(p.store)).find((v) => v.txId === txId) ?? null)
+  return withPorts(null, async (p) => {
+    const views = await allViews(p.store)
+    const exact = views.find((v) => v.txId === txId)
+    if (exact) return exact
+    // #552: a bundle's ONE receipt sits on its first part's row. Every part row of that bundle
+    // opens the same receipt.
+    const bundleId = await bundleIdOf(txId)
+    if (!bundleId) return null
+    for (const v of views) {
+      if (v.txId && (await bundleIdOf(v.txId)) === bundleId) return v
+    }
+    return null
+  })
+}
+
+async function bundleIdOf(txId: string): Promise<string | undefined> {
+  try {
+    const row = (await getTransactionRow(txId)) as unknown as { bundleId?: unknown } | null
+    return typeof row?.bundleId === 'string' && row.bundleId ? row.bundleId : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** The QR for a receipt. Throws `ReceiptNotReadyError` with a user-facing message. */
