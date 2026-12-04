@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { QrCode, ScanLine } from 'lucide-react'
 
-import { Button, Screen, Panel } from '../components/ui'
+import { Button, Screen } from '../components/ui'
 import { FindField, PassPile, type PileItem } from '../components/ui/PassPile'
 import { usePileFilter } from '../hooks/usePileFilter'
 import { ExpiryBanner } from '../components/ui/ExpiryBanner'
@@ -13,8 +13,8 @@ import type { VoucherRow } from '@imani/wallet-storage'
 import { listTransactions, listVouchers, onWalletChanged } from '../lib/wallet'
 import { toMerchants, totalFaceValue, walletTotals, withPastMerchants, type Merchant } from '../lib/merchants'
 import { toTransaction } from '../lib/transactions'
-import { formatFace } from '../lib/format'
 import { PastDueBanner } from '../components/MonthlyPaymentNotices'
+import { HomeTotal } from '../components/HomeTotal'
 
 /**
  * Home: what this customer holds in total, the merchants it came from, and the
@@ -70,39 +70,35 @@ export function MerchantsPage({ pubkey = '' }: { pubkey?: string }) {
   )
   const { query, setQuery, shown, findable } = usePileFilter(items)
 
-  // One figure per currency. Adding EUR to SAT would be a confident lie, so a
-  // second unit gets its own line rather than being folded into the first.
-  const totals = merchants ? walletTotals(merchants) : []
-  const [primary, ...rest] = totals
+  // One figure per currency. Adding EUR to SAT would be a confident lie, so each
+  // unit is its own figure, one at a time, largest first (HomeTotal cycles them).
+  const totals = merchants ? walletTotals(merchants) : null
   const expired = expiredCount(rows)
 
   return (
     <Screen>
-      {/* Monthly payments: a failed instalment, learned on load (there is no push). */}
-      {pubkey && <PastDueBanner buyerPubkey={pubkey} />}
-      {/* No name-and-handle heading: the app header carries both on every
-          screen, so the handle a customer gives out to be paid is already up
-          there — printing it again here was the same two lines twice. */}
-      <Panel className="mb-6 p-5">
-        <p className="text-sm text-mono-500">Total balance</p>
-        <p className="text-amount text-mono-900 dark:text-mono-50">
-          {primary ? formatFace(primary.minor, primary) : formatFace(0, undefined)}
-        </p>
-        {rest.map((total) => (
-          <p key={total.unit} className="text-sm text-mono-500">
-            + {formatFace(total.minor, total)}
-          </p>
-        ))}
+      {/*
+        First thing on Home, so it sits directly under the header's avatar: `-mx-1` takes
+        Screen's 20px gutter to the header's 16px, the avatar's left edge. On the page, not in
+        Header, so no other screen changes; a terminal never renders this page (its Home is
+        MerchantHomePage), and HomeTotal hides itself on one anyway.
+      */}
+      <div className="-mx-1 -mt-3">
+        <HomeTotal pubkey={pubkey} totals={totals} />
         {/* #265: an expired coupon leaves the balance, as it always did, but no longer silently. */}
         {expired > 0 && (
-          <p className="mt-1 text-xs text-mono-500">
+          <p className="-mt-4 mb-5 text-xs text-mono-500">
             {expired === 1
               ? '1 expired voucher is not counted.'
               : `${expired} expired vouchers are not counted.`}
           </p>
         )}
-      </Panel>
-
+      </div>
+      {/* Monthly payments: a failed instalment, learned on load (there is no push). */}
+      {pubkey && <PastDueBanner buyerPubkey={pubkey} />}
+      {/* No name-and-handle heading: the app header carries both on every
+          screen, so the handle a customer gives out to be paid is already up
+          there — printing it again here was the same two lines twice. */}
       {pubkey && <ExpiryBanner pubkey={pubkey} rows={rows} />}
 
       <div className="mb-6 grid grid-cols-2 gap-3">
