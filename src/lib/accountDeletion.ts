@@ -1,4 +1,4 @@
-import { outstandingLiability } from './stats'
+import { issuedRows, outstandingLiability } from './stats'
 import { currencyDecimals, formatFace } from './format'
 import type { WalletTransaction } from './transactions'
 import type { MerchantProfile } from './merchant'
@@ -19,7 +19,7 @@ export interface LiabilityBlock {
   /** Minor units, in `unit`. */
   amount: number
   unit: string
-  /** The latest expiry among the outstanding vouchers, ms. Null when one never expires. */
+  /** The latest expiry among the outstanding vouchers, ms. Null when one has no expiry date. */
   lastExpiry: number | null
 }
 
@@ -37,8 +37,10 @@ export function liabilityBlock(
   const unit = merchant.issuanceCurrency
   const amount = outstandingLiability(rows, { pubkey, unit, now })
   if (amount <= 0) return null
-  const live = rows.filter(
-    (tx) => tx.type === 'issued' && tx.unit === unit && !(tx.expiresAt !== undefined && tx.expiresAt <= now),
+  // The same rows `outstandingLiability` owes: Sell coupons and claimed Cashlinks, each with its
+  // voucher's expiry. Sell rows alone promised a date after which a claimed Cashlink still blocked.
+  const live = issuedRows(rows).filter(
+    (tx) => tx.unit === unit && !(tx.expiresAt !== undefined && tx.expiresAt <= now),
   )
   const lastExpiry = live.some((tx) => tx.expiresAt === undefined)
     ? null
@@ -176,7 +178,7 @@ export function liabilityMessage(block: LiabilityBlock): string {
   const amount = formatFace(block.amount, { unit: block.unit, decimals: currencyDecimals(block.unit) })
   const first = `You have ${amount} in vouchers your customers can still spend.`
   if (block.lastExpiry === null) {
-    return `${first} Some of them never expire, so your account can't be deleted while they are out. You can close your stall instead.`
+    return `${first} Some of them have no expiry date, so your account can't be deleted while they are out. You can close your stall instead.`
   }
   return `${first} The last one expires on ${new Date(block.lastExpiry).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}. You can delete your account after that.`
 }

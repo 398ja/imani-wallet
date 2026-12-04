@@ -52,6 +52,13 @@ vi.mock('../../lib/wallet', () => ({
     return []
   },
   recordAttestationReceipt: async () => {},
+  onWalletChanged: () => () => {},
+}))
+
+// The Cashlink status refresh asks the gateway; nothing here has Cashlinks to ask about.
+vi.mock('../../lib/cashbackVouchers', () => ({
+  checkCashlinks: async () => ({ complete: true, lastCheckedAt: undefined }),
+  lastCashlinkCheck: () => undefined,
 }))
 
 const { LedgerPage } = await import('../LedgerPage')

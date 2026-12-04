@@ -433,6 +433,7 @@
   "imani-wallet:backup-record:",
   "imani-wallet:bundle-arrivals:",
   "imani-wallet:bundle-claims:",
+  "imani-wallet:cashlink-checked:",
   "imani-wallet:cashlink-claims:",
   "imani-wallet:cashlink-expired:",
   "imani-wallet:cashlink-intents:",

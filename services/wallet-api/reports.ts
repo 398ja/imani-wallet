@@ -46,6 +46,18 @@ export interface ReportRequest {
   now: number
 }
 
+/**
+ * A time as milliseconds, or undefined. A positive number or numeric string: '', a boolean or 0
+ * is not a time, and coercing one would date a row to 1970. Below 1e11 is seconds, the same
+ * magnitude rule as the app's `toTransaction`.
+ */
+function epochMs(value: unknown): number | undefined {
+  // A numeric string is still read, as the parser always has.
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN
+  if (!Number.isFinite(n) || n <= 0) return undefined
+  return n < 1e11 ? n * 1000 : n
+}
+
 function parseRow(row: unknown, i: number): Parsed<ReportTransaction> {
   const at = `transactions[${i}]`
   if (row === null || typeof row !== 'object' || Array.isArray(row)) {
@@ -81,7 +93,17 @@ function parseRow(row: unknown, i: number): Parsed<ReportTransaction> {
       merchantId: typeof r.merchantId === 'string' ? r.merchantId : undefined,
       voucherId: typeof r.voucherId === 'string' ? r.voucherId : undefined,
       counterparty: typeof r.counterparty === 'string' ? r.counterparty : undefined,
-      expiresAt: Number.isFinite(Number(r.expiresAt)) ? Number(r.expiresAt) : undefined,
+      // Seconds or milliseconds, as the app's `toTransaction` reads them: stored rows keep
+      // expiresAt in seconds, and comparing those to a millisecond `now` reads every one as past.
+      expiresAt: epochMs(r.expiresAt),
+      // A Cashlink counts as issued only once claimed, so without these a caller's Cashlinks
+      // would never reach the issued figures.
+      cashbackStatus: typeof r.cashbackStatus === 'string' ? r.cashbackStatus : undefined,
+      claimedAt: epochMs(r.claimedAt),
+      voucherValidityDays:
+        typeof r.voucherValidityDays === 'number' && Number.isFinite(r.voucherValidityDays)
+          ? r.voucherValidityDays
+          : undefined,
     },
   }
 }

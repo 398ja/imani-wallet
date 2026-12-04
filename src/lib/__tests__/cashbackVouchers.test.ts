@@ -92,8 +92,11 @@ describe('refreshing cashback claims', () => {
     expect(writes).toBe(0)
   })
 
-  /** An expired row cannot be claimed any more, so it is not asked about. */
-  it('skips a row past its expiry', async () => {
+  /**
+   * A row past its claim window is still asked until it settles: the customer may have claimed it
+   * inside the window while this device was offline, and that is money still owed.
+   */
+  it('asks about a row past its claim window that has no final status', async () => {
     // Arrange
     const asked: string[] = []
 
@@ -108,7 +111,45 @@ describe('refreshing cashback claims', () => {
     })
 
     // Assert
+    expect(asked.sort()).toEqual(['live', 'old'])
+  })
+
+  /** A row whose final status is known is never asked again, past its window or not. */
+  it('skips a row that has settled', async () => {
+    // Arrange
+    const asked: string[] = []
+
+    // Act
+    await refreshCashbackClaims(
+      [cashbackRow('done', { expiresAt: NOW - 1, cashbackStatus: 'Expired' }), cashbackRow('live')],
+      {
+        fetchStatus: async (id) => {
+          asked.push(id)
+          return null
+        },
+        recordStatus: async () => {},
+        now: NOW,
+      },
+    )
+
+    // Assert
     expect(asked).toEqual(['live'])
+  })
+
+  /** A final answer that could not be saved does not count as heard. */
+  it('does not count an answer it failed to save', async () => {
+    // Arrange
+    const rows = [cashbackRow('a'), cashbackRow('b')]
+
+    // Act
+    const result = await refreshCashbackClaims(rows, {
+      fetchStatus: async (id) => ({ status: id === 'a' ? 'Claimed' : 'Unclaimed' }),
+      recordStatus: async () => false,
+      now: NOW,
+    })
+
+    // Assert
+    expect(result).toEqual({ asked: 2, answered: 1 })
   })
 
   /** A long list never fires more than the named number of requests at once. */
