@@ -33,7 +33,11 @@ export function IncomingPaymentToast({
   fallbackPicture,
   progress,
 }: {
-  pubkey: string
+  /**
+   * Who is paying. Absent on a c2b payment (a stall paid with its own voucher),
+   * where the stall is not shown who paid it: no name, face or handle.
+   */
+  pubkey?: string
   /** Already formatted by the gateway, in the sender's own unit. */
   amount: string
   fallbackName?: string
@@ -41,18 +45,21 @@ export function IncomingPaymentToast({
   /** One payment sent as several coupons: "2 vouchers" (#94). */
   progress?: string
 }) {
-  const fetched = useIdentity(pubkey)
+  // Hooks cannot be called conditionally; an empty pubkey is "nothing to look up".
+  const fetched = useIdentity(pubkey ?? '')
   const identity = {
     ...fetched,
     name: fetched?.name ?? fallbackName,
     picture: fetched?.picture ?? fallbackPicture,
   }
-  const name = identityLabel(pubkey, identity)
-  const handle = identitySubLabel(identity)
+  const name = pubkey ? identityLabel(pubkey, identity) : 'Payment'
+  const handle = pubkey ? identitySubLabel(identity) : undefined
 
   return (
     <span className="flex min-w-0 items-start gap-3">
-      <Avatar src={identity.picture} name={name} pubkey={pubkey} size="md" className="shrink-0" />
+      {pubkey ? (
+        <Avatar src={identity.picture} name={name} pubkey={pubkey} size="md" className="shrink-0" />
+      ) : null}
       <span className="min-w-0 flex-1">
         {/* Name truncates, amount never does — same rule the record rows follow,
             because a clipped name is still recognisable and a clipped amount is
