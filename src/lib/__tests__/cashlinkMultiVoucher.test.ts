@@ -54,8 +54,13 @@ beforeEach(() => {
   w = world(NOW)
 })
 
-// Real Schnorr and NUT-11 per proof: 2-3 s alone, past vitest's 5 s default under a full parallel run.
-describe('a Cashlink of several coupons', { timeout: 30_000 }, () => {
+// Real Schnorr, NUT-11 and DLEQ per proof: pure CPU, no I/O and nothing that can hang. A test takes
+// 2-15 s alone, and a full `vitest run` shares the cores with every other worker, so a wall-clock
+// budget sized for a quiet machine (the old 30 s / 60 s) fails at random. The budget is a ceiling
+// for a stuck loop, not a performance check.
+const CPU_BOUND = { timeout: 300_000 }
+
+describe('a Cashlink of several coupons', CPU_BOUND, () => {
   it('is put on the link as one parseable locked token per voucher', async () => {
     const out = await arm()
     expect(out.kind).toBe('armed')
@@ -84,7 +89,7 @@ describe('a Cashlink of several coupons', { timeout: 30_000 }, () => {
   })
 })
 
-describe('a link armed the old way, one token mixing coupons (the owner\'s stuck Cashlink 1)', { timeout: 30_000 }, () => {
+describe('a link armed the old way, one token mixing coupons (the owner\'s stuck Cashlink 1)', CPU_BOUND, () => {
   async function mixedOnLink(): Promise<string> {
     await arm()
     const proofs = w.wraps.flatMap((t) => tokenProofs(t))
@@ -119,7 +124,7 @@ describe('a link armed the old way, one token mixing coupons (the owner\'s stuck
   })
 })
 
-describe('a large Cashlink (3 coupons x 30 proofs): every wrap under the relay limit', { timeout: 60_000 }, () => {
+describe('a large Cashlink (3 coupons x 30 proofs): every wrap under the relay limit', CPU_BOUND, () => {
   function big() {
     return VOUCHERS.map((v) => ({
       token: tokenOf(Array.from({ length: 30 }, (_, n) => w.mint.issue(bearerSecret({ voucherId: v } as never, `${v}${n}`), 2 ** (n % 8)))),
