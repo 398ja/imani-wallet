@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 
-import { merchantStats, expiringSoon, outstandingLiability } from '../stats.js'
+import { merchantStats, expiringSoon, outstandingLiability, cashlinkState, issuedAt } from '../stats.js'
 import type { ReportTransaction as WalletTransaction } from '../types.js'
 
 const ME = 'a'.repeat(64)
@@ -223,5 +223,137 @@ describe('outstandingLiability', () => {
     // total it has already left. The floor is what keeps that from reading as
     // the customers owing the merchant.
     expect(owed([returned({ id: '1' })])).toBe(0)
+  })
+})
+
+/**
+ * A Cashlink counts as issued when a customer claims it, not when the stall creates it. Until then
+ * it is shown beside the issued figures as waiting, and an unclaimed one is burnt by the gateway.
+ */
+describe('Cashlinks', () => {
+  const link = (over: Partial<WalletTransaction> & { id: string }) =>
+    tx({ type: 'cashback', direction: 'out', voucherId: `v-${over.id}`, ...over })
+
+  describe('cashlinkState', () => {
+    it('reads each gateway status', () => {
+      expect(cashlinkState(link({ id: '1', cashbackStatus: 'Claimed' }), NOW)).toBe('claimed')
+      expect(cashlinkState(link({ id: '2', cashbackStatus: 'Expired' }), NOW)).toBe('burnt')
+      expect(cashlinkState(link({ id: '3', cashbackStatus: 'Revoked' }), NOW)).toBe('burnt')
+      expect(cashlinkState(link({ id: '4', cashbackStatus: 'ManualAttention' }), NOW)).toBe('attention')
+    })
+
+    it('counts a link whose status was never read as waiting, since it can still be claimed', () => {
+      expect(cashlinkState(link({ id: '1', expiresAt: NOW + DAY }), NOW)).toBe('waiting')
+      expect(cashlinkState(link({ id: '2', cashbackStatus: 'Unclaimed' }), NOW)).toBe('waiting')
+    })
+
+    it('counts an unread link past its claim window as burnt: it can no longer be claimed', () => {
+      expect(cashlinkState(link({ id: '1', expiresAt: NOW - 1 }), NOW)).toBe('burnt')
+    })
+
+    it('is undefined for anything that is not a Cashlink', () => {
+      expect(cashlinkState(issued({ id: '1' }), NOW)).toBeUndefined()
+    })
+  })
+
+  describe('issuedAt', () => {
+    it('dates a Sell coupon at its sale and a claimed Cashlink at its claim', () => {
+      expect(issuedAt(issued({ id: '1', at: NOW - DAY }))).toBe(NOW - DAY)
+      expect(
+        issuedAt(link({ id: '2', at: NOW - 5 * DAY, cashbackStatus: 'Claimed', claimedAt: NOW - DAY })),
+      ).toBe(NOW - DAY)
+    })
+
+    it('falls back to creation when a claimed link has no claim time, rather than dropping it', () => {
+      expect(issuedAt(link({ id: '1', at: NOW - DAY, cashbackStatus: 'Claimed' }))).toBe(NOW - DAY)
+    })
+
+    it('leaves out a link nobody has claimed', () => {
+      expect(issuedAt(link({ id: '1' }))).toBeUndefined()
+      expect(issuedAt(link({ id: '2', cashbackStatus: 'Expired' }))).toBeUndefined()
+    })
+  })
+
+  describe('in merchantStats', () => {
+    const rows = [
+      issued({ id: 'sell', amount: 1000 }),
+      link({ id: 'claimed', amount: 300, cashbackStatus: 'Claimed', claimedAt: NOW - DAY }),
+      link({ id: 'waiting', amount: 200, expiresAt: NOW + DAY }),
+      link({ id: 'burnt', amount: 100, cashbackStatus: 'Expired' }),
+      link({ id: 'stuck', amount: 50, cashbackStatus: 'ManualAttention' }),
+    ]
+
+    it('counts only claimed links as issued', () => {
+      const stats = merchantStats(rows, opts)
+      expect(stats.issuedCount).toBe(2)
+      expect(stats.issuedValue).toBe(1300)
+      expect(stats.totalIssuedValue).toBe(1300)
+      expect(stats.cashlinksClaimedCount).toBe(1)
+    })
+
+    it('reports the rest beside the issued figures, so nothing goes missing', () => {
+      const { cashlinks } = merchantStats(rows, opts)
+      expect(cashlinks).toEqual({
+        claimed: { count: 1, value: 300 },
+        waiting: { count: 1, value: 200 },
+        burnt: { count: 1, value: 100 },
+        attention: { count: 1, value: 50 },
+      })
+    })
+
+    it('puts a link in the range it was claimed in, not the one it was created in', () => {
+      const old = link({
+        id: 'old',
+        amount: 300,
+        at: NOW - 60 * DAY,
+        cashbackStatus: 'Claimed',
+        claimedAt: NOW - DAY,
+      })
+      const stats = merchantStats([old], opts)
+      expect(stats.issuedValue).toBe(300)
+      expect(stats.activity.at(-2)?.issued).toBe(1)
+    })
+
+    it('does not count a claimed link as expired when its claim window closes', () => {
+      // The row's expiresAt is the CLAIM window; the voucher the customer holds lives on.
+      const stats = merchantStats(
+        [link({ id: '1', cashbackStatus: 'Claimed', claimedAt: NOW - DAY, expiresAt: NOW - 1 })],
+        opts,
+      )
+      expect(stats.expired).toBe(0)
+      expect(stats.active).toBe(1)
+    })
+  })
+
+  describe('in outstandingLiability', () => {
+    const owed = (rows: WalletTransaction[]) => outstandingLiability(rows, { pubkey: ME, unit: 'EUR', now: NOW })
+
+    it('owes a claimed link, not a waiting one', () => {
+      expect(
+        owed([
+          link({ id: 'claimed', amount: 300, cashbackStatus: 'Claimed' }),
+          link({ id: 'waiting', amount: 200 }),
+        ]),
+      ).toBe(300)
+    })
+
+    it('still owes a claimed link after its claim window has closed', () => {
+      expect(owed([link({ id: '1', amount: 300, cashbackStatus: 'Claimed', expiresAt: NOW - DAY })])).toBe(300)
+    })
+
+    it('subtracts what came back against the link it came from', () => {
+      expect(
+        owed([
+          link({ id: 'x', amount: 300, cashbackStatus: 'Claimed' }),
+          returned({ id: 'back', voucherId: 'v-x', amount: 120 }),
+        ]),
+      ).toBe(180)
+    })
+  })
+
+  it('leaves claimed links out of expiringSoon, since their voucher expiry is not on the row', () => {
+    expect(
+      expiringSoon([link({ id: '1', cashbackStatus: 'Claimed', expiresAt: NOW + DAY })], { now: NOW }),
+    ).toEqual([])
   })
 })

@@ -134,3 +134,21 @@ describe('direction is derived, never trusted', () => {
     if (r.ok) expect(r.value.transactions[0].direction).toBe('in')
   })
 })
+
+describe('Cashlinks', () => {
+  it('carries the claim status and time through, since a Cashlink counts as issued only once claimed', () => {
+    const r = parseReportRequest(
+      body({
+        transactions: [
+          row({ type: 'cashback', cashbackStatus: 'Claimed', claimedAt: NOW - 1000 }),
+          row({ id: 'tx-2', type: 'cashback', claimedAt: null }),
+        ],
+      }),
+      NOW,
+    )
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.value.transactions[0]).toMatchObject({ cashbackStatus: 'Claimed', claimedAt: NOW - 1000 })
+    expect(r.value.transactions[1].claimedAt).toBeUndefined()
+  })
+})

@@ -11,7 +11,7 @@
  */
 export interface ReportTransaction {
   id: string
-  /** The writer's vocabulary: 'issued' | 'received' | 'payment' | 'sent' | 'redeemed'. */
+  /** The writer's vocabulary: 'issued' | 'cashback' (a Cashlink) | 'received' | 'payment' | 'sent' | 'redeemed'. */
   type: string
   /**
    * Derived from `type` by whoever built this row, never read off storage.
@@ -43,4 +43,12 @@ export interface ReportTransaction {
    * which is what stops two similar requests being confused.
    */
   paymentId?: string
+  /**
+   * On a Cashlink row (`type: 'cashback'`): the status last read back from the gateway —
+   * `Unclaimed`, `Claimed`, `Expired`, `Revoked`, `ManualAttention`. Absent until a final status has
+   * been read. See `cashlinkState`.
+   */
+  cashbackStatus?: string
+  /** On a claimed Cashlink row: when the customer claimed it, epoch milliseconds. */
+  claimedAt?: number
 }

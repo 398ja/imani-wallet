@@ -78,7 +78,13 @@ describe("a day's takings, re-checked", () => {
 
     expect(totals.authorisedMinor).toBe(3500)
     expect(totals.unwarrantedMinor).toBe(500)
-    expect(totals.counts).toEqual({ authorised: 2, unwarranted: 1, mismatch: 0, understated: 0 })
+    expect(totals.counts).toEqual({
+      authorised: 2,
+      unwarranted: 1,
+      mismatch: 0,
+      understated: 0,
+      authorisedSales: 2,
+    })
   })
 
   it('ignores rows that are not issuances', () => {
@@ -471,7 +477,7 @@ describe('a sale signed for more than was delivered (#462)', () => {
     expect(totals.understatedMinor).toBe(40_000)
     expect(totals.understatedSignedMinor).toBe(100_000)
     expect(totals.missingMinor).toBe(60_000)
-    expect(totals.counts).toEqual({ authorised: 1, unwarranted: 1, mismatch: 0, understated: 1 })
+    expect(totals.counts).toEqual({ authorised: 1, unwarranted: 1, mismatch: 0, understated: 1, authorisedSales: 1 })
     const sum =
       totals.authorisedMinor + totals.unwarrantedMinor + totals.mismatchedMinor + totals.understatedMinor
     expect(sum).toBe(rows.reduce((t, r) => t + r.amount, 0))
@@ -482,5 +488,61 @@ describe('a sale signed for more than was delivered (#462)', () => {
     expect(line.needsAttention).toBe(true)
     expect(line.missingMinor).toBe(80_000)
     expect(line.counts.mismatch).toBe(0)
+  })
+})
+
+describe('the summary a merchant reads', () => {
+  const NOW = 1_800_000_000_000
+  const link = (id: string, amount: number, over: Partial<WalletTransaction> = {}): WalletTransaction =>
+    ({
+      id: `cashback:${id}`,
+      type: 'cashback',
+      direction: 'out',
+      at: NOW - 86_400_000,
+      amount,
+      unit: 'XAF',
+      decimals: 0,
+      cashbackId: id,
+      voucherId: `cl-${id}`,
+      ...over,
+    }) as unknown as WalletTransaction
+
+  it('counts a split sale once, so coupons and sales are told apart', () => {
+    const warrant = warrantFor(3000)
+    const rows = [
+      issued(1000, { id: 'part-1', voucherId: 'p1', issuanceWarrant: warrant }),
+      issued(2000, { id: 'part-2', voucherId: 'p2', issuanceWarrant: warrant }),
+      issued(500),
+    ]
+    const [line] = summariseReconciliation(rows, STALL, NOW)
+    expect(line.counts.authorised).toBe(3)
+    expect(line.counts.authorisedSales).toBe(2)
+  })
+
+  it('splits Cashlinks by where they stand, adding up to the whole', () => {
+    const rows = [
+      issued(2500),
+      link('claimed', 300, { cashbackStatus: 'Claimed', claimedAt: NOW - 1000 }),
+      link('waiting', 200, { expiresAt: NOW + 86_400_000 }),
+      link('burnt', 100, { cashbackStatus: 'Revoked' }),
+    ]
+    const [line] = summariseReconciliation(rows, STALL, NOW)
+    expect(line.breakdown.sellMinor).toBe(2500)
+    expect(line.breakdown.cashlinks.claimed.value).toBe(300)
+    expect(line.breakdown.cashlinks.waiting.value).toBe(200)
+    expect(line.breakdown.cashlinks.burnt.value).toBe(100)
+    // The Dashboard's "Issued in total": Sell coupons and claimed Cashlinks, nothing else.
+    expect(line.breakdown.issuedMinor).toBe(2800)
+    expect(line.breakdown.totalMinor).toBe(3100)
+  })
+
+  it('flags a Cashlink whose burn was parked for a person', () => {
+    const [line] = summariseReconciliation(
+      [issued(2500), link('stuck', 100, { cashbackStatus: 'ManualAttention' })],
+      STALL,
+      NOW,
+    )
+    expect(line.breakdown.cashlinks.attention.count).toBe(1)
+    expect(line.needsAttention).toBe(true)
   })
 })

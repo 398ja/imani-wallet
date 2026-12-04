@@ -6,7 +6,8 @@ import { ATTESTATION_KIND } from '../lib/attestationKind'
 import { ledgerPubkey, reconcileAttestations } from '../lib/attestation'
 import { findDuplicates, readAttestations, summarise, type LedgerSummary } from '../lib/audit'
 import { allEvents } from '../lib/relay'
-import { listTransactions, recordAttestationReceipt } from '../lib/wallet'
+import { listTransactions, onWalletChanged, recordAttestationReceipt } from '../lib/wallet'
+import { refreshCashbackClaims } from '../lib/cashbackVouchers'
 import { IssuanceReconciliation } from '../components/IssuanceReconciliation'
 import { toTransaction, type WalletTransaction } from '../lib/transactions'
 
@@ -56,6 +57,8 @@ import { toTransaction, type WalletTransaction } from '../lib/transactions'
  */
 export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
   const [issuanceRows, setIssuanceRows] = useState<WalletTransaction[]>([])
+  /** When `issuanceRows` was read, for whether a Cashlink's claim window has closed. */
+  const [loadedAt, setLoadedAt] = useState(0)
   const [pubkey, setPubkey] = useState('')
   const [failed, setFailed] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -114,14 +117,32 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
   }, [])
 
   useEffect(() => {
-    // Read once on open. Independent of `audit()` above: that one reaches
-    // relays and can fail for network reasons, while this is purely local and
-    // must still render when the relay is unreachable.
-    void listTransactions()
-      .then((rows) => setIssuanceRows(rows.map(toTransaction)))
-      .catch((error) => {
-        console.warn('[ledger] could not read issuance history', error)
-      })
+    // Independent of `audit()` above: that one reaches relays and can fail for
+    // network reasons, while this is purely local and must still render when
+    // the relay is unreachable.
+    //
+    // Re-read on every wallet change, because the Cashlink status refresh
+    // below writes its results back as wallet changes: that is how a claim
+    // moves from "waiting" to "Issued" while the screen is open.
+    let refreshed = false
+    const load = () =>
+      listTransactions()
+        .then((rows) => {
+          const loaded = rows.map(toTransaction)
+          setIssuanceRows(loaded)
+          setLoadedAt(Date.now())
+          // Once per opening: each status written back fires the change event
+          // that brings us here again.
+          if (!refreshed) {
+            refreshed = true
+            void refreshCashbackClaims(loaded)
+          }
+        })
+        .catch((error) => {
+          console.warn('[ledger] could not read issuance history', error)
+        })
+    void load()
+    return onWalletChanged(() => void load())
   }, [])
 
   useEffect(() => {
@@ -317,7 +338,7 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
         </div>
       </Panel>
 
-      <IssuanceReconciliation transactions={issuanceRows} stallPubkey={stallPubkey} />
+      <IssuanceReconciliation transactions={issuanceRows} stallPubkey={stallPubkey} now={loadedAt} />
 
       <Panel className="mt-4 p-5">
         <p className="font-medium text-mono-900 dark:text-mono-50">Check for gaps</p>

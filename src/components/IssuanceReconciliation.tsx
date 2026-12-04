@@ -2,7 +2,7 @@ import { ShieldCheck, ShieldAlert } from 'lucide-react'
 
 import { Panel } from './ui'
 import { formatFace } from '../lib/format'
-import { summariseReconciliation } from '../lib/reconcileIssuance'
+import { summariseReconciliation, type ReconciliationLine } from '../lib/reconcileIssuance'
 import { describeUnderstatedLine } from '../lib/issuedVoucherWording'
 import type { WalletTransaction } from '../lib/transactions'
 
@@ -32,11 +32,14 @@ import type { WalletTransaction } from '../lib/transactions'
 export function IssuanceReconciliation({
   transactions,
   stallPubkey,
+  now,
 }: {
   transactions: readonly WalletTransaction[]
   stallPubkey: string
+  /** When the rows were read: decides whether a Cashlink's claim window has closed. */
+  now: number
 }) {
-  const lines = summariseReconciliation(transactions, stallPubkey)
+  const lines = summariseReconciliation(transactions, stallPubkey, now)
 
   // Nothing issued. Rendering an empty table of zeroes would teach a merchant
   // that this screen is usually blank, which is how a panel stops being read.
@@ -63,8 +66,7 @@ export function IssuanceReconciliation({
                 {formatFace(line.authorisedMinor, { unit: line.unit, decimals: line.decimals })} authorised
               </p>
               <p className="mt-1 text-sm text-mono-500">
-                {line.counts.authorised} sale{line.counts.authorised === 1 ? '' : 's'} this
-                stall signed for
+                {describeAuthorisedCount(line.counts)} this stall signed for
                 {line.attestedMinor > 0 && (
                   <>
                     {' · '}
@@ -107,10 +109,110 @@ export function IssuanceReconciliation({
                   )}
                 </p>
               )}
+
+              <CashlinkBreakdown line={line} />
             </div>
           </div>
         </div>
       ))}
     </Panel>
+  )
+}
+
+/**
+ * "12 sales", or "14 coupons in 12 sales" when the portal split some of them.
+ *
+ * The rows are coupons, not sales: a sale too large for one coupon is several rows under one
+ * warrant. Calling the row count "sales" overstated how many times the stall sold.
+ */
+function describeAuthorisedCount(counts: ReconciliationLine['counts']): string {
+  const sales = `${counts.authorisedSales} sale${counts.authorisedSales === 1 ? '' : 's'}`
+  if (counts.authorised === counts.authorisedSales) return sales
+  return `${counts.authorised} coupon${counts.authorised === 1 ? '' : 's'} in ${sales}`
+}
+
+/**
+ * Where the stall's coupons and Cashlinks stand, as the Dashboard counts them.
+ *
+ * A Cashlink counts as issued when a customer claims it, not when it is created, so until then
+ * it sits beside "Issued" as waiting, and is burnt if its window closes first. Laid out so the
+ * lines add up to the total: a merchant comparing this screen to the Dashboard finds the same
+ * "Issued" figure here, and the rest named rather than missing.
+ *
+ * Only shown when the stall has made Cashlinks. Without them "Issued" is the whole of it, and a
+ * breakdown of one line is noise.
+ */
+function CashlinkBreakdown({ line }: { line: ReconciliationLine }) {
+  const { sellMinor, cashlinks, issuedMinor, totalMinor } = line.breakdown
+  const made =
+    cashlinks.claimed.count + cashlinks.waiting.count + cashlinks.burnt.count + cashlinks.attention.count
+  if (made === 0) return null
+
+  const money = (minor: number) => formatFace(minor, { unit: line.unit, decimals: line.decimals })
+  const links = (count: number) => `${count} link${count === 1 ? '' : 's'}`
+
+  return (
+    <div className="mt-4 overflow-hidden rounded-xl border border-mono-200 text-sm dark:border-mono-700">
+      <div className="border-b border-mono-200 px-3 py-2.5 dark:border-mono-700">
+        <div className="flex justify-between gap-3 font-medium text-mono-900 dark:text-mono-50">
+          <span>Issued</span>
+          <span>{money(issuedMinor)}</span>
+        </div>
+        <div className="mt-1 flex justify-between gap-3 text-mono-500">
+          <span>Sell coupons</span>
+          <span>{money(sellMinor)}</span>
+        </div>
+        <div className="flex justify-between gap-3 text-mono-500">
+          <span>Cashlinks, once claimed</span>
+          <span>{money(cashlinks.claimed.value)}</span>
+        </div>
+        <p className="mt-1 text-xs text-mono-500">Same as “Issued in total” on your Dashboard.</p>
+      </div>
+
+      {cashlinks.waiting.count > 0 && (
+        <div className="border-b border-mono-200 bg-amber-50 px-3 py-2.5 text-amber-800 dark:border-mono-700 dark:bg-amber-950/40 dark:text-amber-300">
+          <div className="flex justify-between gap-3 font-medium">
+            <span>Cashlinks waiting to be claimed</span>
+            <span>{money(cashlinks.waiting.value)}</span>
+          </div>
+          <p className="mt-0.5 text-xs">
+            {links(cashlinks.waiting.count)}. Counted as issued when claimed.
+          </p>
+        </div>
+      )}
+
+      {cashlinks.burnt.count > 0 && (
+        <div className="border-b border-mono-200 px-3 py-2.5 dark:border-mono-700">
+          <div className="flex justify-between gap-3 text-mono-900 dark:text-mono-50">
+            <span>Cashlinks expired or withdrawn</span>
+            <span>{money(cashlinks.burnt.value)}</span>
+          </div>
+          <p className="mt-0.5 text-xs text-mono-500">
+            {links(cashlinks.burnt.count)}. Never claimed, so nothing is owed.
+          </p>
+        </div>
+      )}
+
+      {/* A burn that failed and was parked for a person: the value may still be out there. */}
+      {cashlinks.attention.count > 0 && (
+        <div className="border-b border-mono-200 px-3 py-2.5 text-red-700 dark:border-mono-700 dark:text-red-400">
+          <div className="flex justify-between gap-3 font-medium">
+            <span>Cashlinks that need a check</span>
+            <span>{money(cashlinks.attention.value)}</span>
+          </div>
+          <p className="mt-0.5 text-xs">
+            {links(cashlinks.attention.count)}. Withdrawing or expiring did not finish.
+          </p>
+        </div>
+      )}
+
+      <div className="flex justify-between gap-3 bg-mono-100 px-3 py-2.5 font-medium text-mono-900 dark:bg-mono-800 dark:text-mono-50">
+        <span>Total</span>
+        <span>{money(totalMinor)}</span>
+      </div>
+      <p className="px-3 py-2 text-xs text-mono-500">
+        Cashlink claims as this device last heard them. A claim since then shows once it checks.
+      </p>
+    </div>
   )
 }

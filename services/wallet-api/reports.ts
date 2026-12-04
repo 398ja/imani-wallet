@@ -82,6 +82,10 @@ function parseRow(row: unknown, i: number): Parsed<ReportTransaction> {
       voucherId: typeof r.voucherId === 'string' ? r.voucherId : undefined,
       counterparty: typeof r.counterparty === 'string' ? r.counterparty : undefined,
       expiresAt: Number.isFinite(Number(r.expiresAt)) ? Number(r.expiresAt) : undefined,
+      // A Cashlink counts as issued only once claimed, so without these a caller's Cashlinks
+      // would never reach the issued figures.
+      cashbackStatus: typeof r.cashbackStatus === 'string' ? r.cashbackStatus : undefined,
+      claimedAt: r.claimedAt != null && Number.isFinite(Number(r.claimedAt)) ? Number(r.claimedAt) : undefined,
     },
   }
 }
