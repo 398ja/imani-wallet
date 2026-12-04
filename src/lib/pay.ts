@@ -1,7 +1,7 @@
 import type { Voucher } from '@imani/voucher-send'
 import type { TransactionRow, VoucherRow } from '@imani/wallet-storage'
 
-import { getWallet, listVouchers, notifyWalletChanged } from './wallet'
+import { getWallet, listTransactions, listVouchers, notifyWalletChanged } from './wallet'
 import { legacyApi } from './legacyBridge'
 import { couponsFor, issuerKey, toMerchants, toVoucher, type Merchant } from './merchants'
 import { newBundleId } from './bundleId'
@@ -847,7 +847,8 @@ async function settleSend(
 
   // Spec 049: the payer's receipt. Not awaited and never throws, so it can neither fail nor delay
   // the payment. Durable pending save first, the evidence ack only after it.
-  void captureReceipt(api, pending, status, fullStatusLater)
+  // A bundle part is not a payment of its own: the bundle gets ONE receipt (`captureBundleReceipt`).
+  if (!pending.bundleId) void captureReceipt(api, pending, status, fullStatusLater)
 
   // #461: remembered so a second payment of the same request, or a replayed answer naming this
   // send, is refused instead of settled again.
@@ -908,6 +909,8 @@ async function reconcileOnce(pubkey: string): Promise<number> {
   // #552: atomic bundles first. Each is one record for all its parts, never dropped while its
   // state is unknown.
   const bundlesSettled = await reconcilePendingBundles(pubkey)
+  // Spec 049: receipts for bundles settled before bundles captured them. Never awaited, never throws.
+  void backfillBundleReceipts(pubkey)
   // #389: a send whose initiate answer was lost is only an intent: no send id, so nothing below
   // could ask about it. The gateway's history says whether it arrived; one that did joins the
   // pending ledger here and is settled by the loop below, in this same pass.
@@ -2439,6 +2442,8 @@ type BundleApi = {
   getAtomicSendBundle?(bundleId: string): Promise<BundleStatus>
   getConfig?(): Promise<Record<string, unknown> | null>
   ackKeepToken(sendId: string): Promise<void>
+  getAtomicSendStatus?(sendId: string): Promise<SendStatus>
+  ackSendEvidence?(sendId: string): Promise<void>
 }
 
 /** The gateway's part cap. The default when the gateway does not say, or cannot be asked. */
@@ -2511,6 +2516,17 @@ async function applyBundle(
       taken += settled === false ? part.amount : settled
     }
     notifyWalletChanged()
+    // Spec 049: ONE payer receipt for the whole bundle. Not awaited, never throws.
+    const first = bundle.parts[0]
+    void captureBundleReceipt(api, {
+      sendIds: bundle.parts.map((p) => partStatusOf(status, p)?.send_id ?? p.sendId).filter((x): x is string => !!x),
+      partCount: bundle.parts.length,
+      payeeKey: bundle.recipientPubkey ?? bundle.merchantPubkey,
+      reference: bundle.paymentRequestId ?? null,
+      memo: bundle.memo ?? null,
+      at: bundle.at,
+      txId: first ? `${bundle.recipientPubkey ? 'sent' : 'payment'}:${first.tokenId}` : undefined,
+    })
     return { taken }
   }
 
@@ -2542,6 +2558,172 @@ async function applyBundle(
     return { taken: 0 }
   }
   return false
+}
+
+/** What one bundle receipt needs: the parts' send ids and what the payment was. */
+interface BundleReceiptInput {
+  sendIds: string[]
+  partCount: number
+  payeeKey: string
+  reference: string | null
+  memo: string | null
+  /** Epoch ms the payer sent it. */
+  at: number
+  /** The bundle's transaction row (its first part's). */
+  txId?: string
+}
+
+/**
+ * Combines every part's `send_evidence` into one: each proof keeps its own mint (and keyset id),
+ * so a bundle drawing on several mints or keysets is one receipt the verifier checks per mint.
+ * Null when the parts disagree on the unit: no single receipt can name both.
+ */
+export function combineSendEvidence(list: SendEvidence[]): SendEvidence | null {
+  if (list.length === 0) return null
+  const unit = list[0].unit
+  if (list.some((e) => e.unit !== unit)) return null
+  return {
+    mint: list[0].mint,
+    unit,
+    proofs: list.flatMap((e) => (e.proofs ?? []).map((p) => ({ ...p, mint: p.mint ?? e.mint }))),
+  }
+}
+
+/**
+ * Spec 049 for a DELIVERED bundle (#552): reads each part's full status, captures ONE receipt for
+ * the bundle row, and acks each part's evidence only after that is durable. NEVER THROWS.
+ * Returns true when nothing is left to do (captured, or the gateway no longer holds evidence).
+ */
+async function captureBundleReceipt(api: BundleApi, input: BundleReceiptInput): Promise<boolean> {
+  try {
+    if (!api.getAtomicSendStatus || input.sendIds.length === 0 || input.sendIds.length !== input.partCount) return false
+    const statuses = await Promise.all(input.sendIds.map((id) => api.getAtomicSendStatus!(id)))
+    const evidence = statuses.map((s) => s?.send_evidence).filter((e): e is SendEvidence => !!e)
+    if (evidence.length !== statuses.length) {
+      // Only a receipt for the whole payment is honest. With no part holding evidence any more
+      // (acknowledged, expired, no_dleq) there is nothing to wait for.
+      if (evidence.length > 0) return false
+      const state = statuses.map((s) => s?.send_evidence_state).find((x) => !!x)
+      if (!state) return false
+      if (state === 'no_dleq') {
+        const receipts = await import('./receipts')
+        await receipts.captureSendEvidence({ sendEvidenceState: state, payeeKey: input.payeeKey, paidAt: Math.floor(input.at / 1000) })
+      }
+      return true
+    }
+    const combined = combineSendEvidence(evidence)
+    if (!combined) return true
+    const receipts = await import('./receipts')
+    const outcome = await receipts.captureSendEvidence({
+      sendEvidence: combined,
+      sendEvidenceState: null,
+      payeeKey: input.payeeKey,
+      reference: input.reference,
+      memo: input.memo,
+      paidAt: Math.floor((input.at || Date.now()) / 1000),
+      ...(input.txId ? { txId: input.txId } : {}),
+      sendId: input.sendIds[0],
+    })
+    if (outcome !== 'captured' && outcome !== 'duplicate' && outcome !== 'no_receipt') return false
+    await Promise.all(
+      input.sendIds.map((id) =>
+        api.ackSendEvidence?.(id).catch(() => {
+          // harmless: the gateway's retention expires it
+        }),
+      ),
+    )
+    return true
+  } catch (error) {
+    console.warn('[pay] bundle receipt evidence not captured', (error as Error)?.name ?? 'error')
+    return false
+  }
+}
+
+/**
+ * How long the gateway holds a send's receipt evidence: gateway-core
+ * `gateway.atomic-send.send-evidence.retention`, default PT72H. Older bundles are not asked about.
+ */
+export const BUNDLE_RECEIPT_RETENTION_MS = 72 * 3600_000
+
+const bundleReceiptsDoneKey = (pubkey: string) => `imani-wallet:bundle-receipts-done:${pubkey}`
+
+/**
+ * Backfill (spec 049 x #552): bundles settled before bundles captured receipts. For each recent
+ * outgoing bundle row with no receipt, reads the bundle and captures its receipt while the gateway
+ * still holds the evidence. Idempotent: a bundle finished once is never asked about again, and
+ * the capture itself is keyed by payment id. NEVER THROWS.
+ */
+export async function backfillBundleReceipts(pubkey: string): Promise<number> {
+  let done = 0
+  try {
+    let finished: Record<string, number> = {}
+    try {
+      finished = JSON.parse(localStorage.getItem(bundleReceiptsDoneKey(pubkey)) ?? '{}') ?? {}
+    } catch {
+      finished = {}
+    }
+    const now = Date.now()
+    const since = now - BUNDLE_RECEIPT_RETENTION_MS
+    const groups = new Map<string, Record<string, unknown>[]>()
+    for (const raw of await listTransactions()) {
+      const tx = raw as unknown as Record<string, unknown>
+      const bundleId = typeof tx.bundleId === 'string' ? tx.bundleId : ''
+      const id = String(tx.id ?? '')
+      const at = Number(tx.timestamp ?? tx.at ?? 0)
+      if (!bundleId || finished[bundleId] || tx.direction !== 'out') continue
+      if (!/^(sent|payment):/.test(id) || !(at > since)) continue
+      groups.set(bundleId, [...(groups.get(bundleId) ?? []), tx])
+    }
+    if (groups.size === 0) return 0
+    const api = (await legacyApi()) as unknown as BundleApi
+    if (!api?.getAtomicSendBundle || !api.getAtomicSendStatus) return 0
+    const receipts = await import('./receipts')
+    const markDone = (bundleId: string) => {
+      finished[bundleId] = now
+      for (const [k, t] of Object.entries(finished)) if (t < since) delete finished[k]
+      try {
+        localStorage.setItem(bundleReceiptsDoneKey(pubkey), JSON.stringify(finished))
+      } catch {
+        // retried next pass; the capture is idempotent
+      }
+    }
+    for (const [bundleId, rows] of groups) {
+      try {
+        const ids = rows.map((r) => String(r.id)).sort()
+        const has = await Promise.all(ids.map((id) => receipts.receiptForTransaction(id)))
+        if (has.some((v) => !!v)) {
+          markDone(bundleId)
+          continue
+        }
+        const status = await api.getAtomicSendBundle(bundleId)
+        if (status?.state !== 'DELIVERED') {
+          if (status?.state === 'ABORTED') markDone(bundleId)
+          continue
+        }
+        const parts = [...(status.parts ?? [])].sort((a, b) => Number(a.part_index ?? 0) - Number(b.part_index ?? 0))
+        const first = rows[0]
+        const memo = typeof first.memo === 'string' && first.memo !== 'Payment to merchant' ? first.memo : null
+        const ok = await captureBundleReceipt(api, {
+          sendIds: parts.map((p) => p.send_id).filter((x): x is string => !!x),
+          partCount: parts.length,
+          payeeKey: String(first.counterparty ?? first.merchantId ?? ''),
+          reference: null,
+          memo,
+          at: Math.min(...rows.map((r) => Number(r.timestamp ?? r.at ?? now))),
+          txId: ids[0],
+        })
+        if (ok) {
+          markDone(bundleId)
+          done += 1
+        }
+      } catch (error) {
+        console.warn('[pay] bundle receipt backfill skipped one', (error as Error)?.name ?? 'error')
+      }
+    }
+  } catch (error) {
+    console.warn('[pay] bundle receipt backfill failed', (error as Error)?.name ?? 'error')
+  }
+  return done
 }
 
 /** Finish atomic bundles this wallet stopped waiting for. Never throws. */
