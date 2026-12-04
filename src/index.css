@@ -123,6 +123,15 @@
   }
 
   /*
+   * A filtered list's new rows cross-fading in. Opacity only: the rows did not
+   * come from anywhere, so they should not travel, and that also makes it the
+   * reduced-motion-safe form already.
+   */
+  .swap-in {
+    animation: swap-in 180ms ease-out;
+  }
+
+  /*
    * An inline panel opening out of the row that owns it — a confirmation, an
    * expanded detail. Distinct from `materialize`: that one SCALES, which is
    * right for a popover floating above the page and wrong here, because this
@@ -342,4 +351,13 @@
 [data-sonner-toaster] [data-sonner-toast] .sonner-loader {
   position: static;
   transform: none;
+}
+
+@keyframes swap-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }

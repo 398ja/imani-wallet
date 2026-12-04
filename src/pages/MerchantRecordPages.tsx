@@ -24,6 +24,8 @@ import {
   Pagination,
   usePagination,
   Switch,
+  SegmentedControl,
+  Tag,
 } from '../components/ui'
 import { present } from '../lib/detailRows'
 import { useVoucherLedgerStatus, type VoucherLedgerState } from '../hooks/useVoucherLedgerStatus'
@@ -48,6 +50,15 @@ import {
   type VoucherRecord,
 } from '../lib/issuedVoucher'
 import { cashbackClaimLabel, checkCashlinks, refreshCashbackClaims } from '../lib/cashbackVouchers'
+import {
+  filterVouchers,
+  loadVoucherFilters,
+  paidByOf,
+  saveVoucherFilters,
+  segmentCounts,
+  voucherKindOf,
+  type VoucherFilters,
+} from '../lib/voucherFilters'
 import { ClaimedPie } from '../components/ui/ClaimedPie'
 import { claimedMap, claimedPercent, pieExpiry } from '../lib/claimedPie'
 import {
@@ -238,6 +249,9 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
     })
   }, [stallPubkey])
   const [includeExpired, setIncludeExpired] = useState(false)
+  // Type and Paid by (Option A). Remembered per stall; see `voucherFilters.ts` for how a row's
+  // payment is read and why a row that does not say appears under "All" only.
+  const [filters, setFilters] = useState<VoucherFilters>(() => loadVoucherFilters(stallPubkey))
 
   // Recomputed only when the rows or the filter change, which is a cost
   // saving and NOT a correctness guard.
@@ -247,15 +261,29 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
   // `pageCount`, so a fresh array identity does not move anybody off their
   // page. What it does buy is not re-running a filter and a sort over a
   // history that can hold hundreds of issuances on every unrelated render.
-  const issued = useMemo(
+  const unfiltered = useMemo(
     () =>
       state === null
         ? null
         : issuedVouchers(state.transactions, { now: state.loadedAt, includeExpired }),
     [state, includeExpired],
   )
+  // The list, the heading and the counts on each segment all read from this one set, so the
+  // heading can never count rows the list is not showing.
+  const issued = useMemo(
+    () => (unfiltered === null ? null : filterVouchers(unfiltered, filters)),
+    [unfiltered, filters],
+  )
+  const counts = useMemo(() => segmentCounts(unfiltered ?? [], filters), [unfiltered, filters])
+  const filtering = filters.type !== 'all' || filters.paid !== 'all'
 
   const { visible, page, pageCount, setPage } = usePagination(issued ?? [])
+
+  const choose = (next: VoucherFilters) => {
+    setFilters(next)
+    saveVoucherFilters(stallPubkey, next)
+    setPage(1)
+  }
 
   // Claimed so far, per voucher, from the SAME join the voucher screen sums
   // (`isClaim`), so the pie on a row and the bar behind it cannot disagree.
@@ -302,11 +330,34 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
             (includeExpired ? '' : ' still valid')
       }
       header={
-        // Rendered only when there ARE expired vouchers. A switch that changes
-        // nothing teaches a merchant that this control does nothing, and its
-        // presence is itself the signal that there is something behind it.
-        expiredCount > 0 ? (
-          <div className="mb-4">
+        <div className="mb-4 space-y-3">
+          <div className="space-y-2">
+            <SegmentedControl
+              label="Type"
+              value={filters.type}
+              onChange={(type) => choose({ ...filters, type })}
+              options={[
+                { value: 'all', label: 'All', count: counts.type.all },
+                { value: 'voucher', label: 'Vouchers', count: counts.type.voucher },
+                { value: 'cashlink', label: 'Cashlinks', count: counts.type.cashlink },
+              ]}
+            />
+            <SegmentedControl
+              label="Paid by"
+              value={filters.paid}
+              onChange={(paid) => choose({ ...filters, paid })}
+              options={[
+                { value: 'all', label: 'All', count: counts.paid.all },
+                { value: 'card', label: 'Card', count: counts.paid.card },
+                { value: 'counter', label: 'At the counter', count: counts.paid.counter },
+              ]}
+            />
+          </div>
+        {/* Rendered only when there ARE expired vouchers. A switch that changes
+            nothing teaches a merchant that this control does nothing, and its
+            presence is itself the signal that there is something behind it. */}
+        {expiredCount > 0 ? (
+          <div>
             <Switch
               label="Include expired"
               hint={`${expiredCount} ${expiredCount === 1 ? 'voucher has' : 'vouchers have'} run out`}
@@ -320,12 +371,15 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
               }}
             />
           </div>
-        ) : undefined
+        ) : null}
+        </div>
       }
       footer={<Pagination page={page} pageCount={pageCount} onPage={setPage} />}
     >
       {issued === null ? (
         <EmptyRow>Loading…</EmptyRow>
+      ) : issued.length === 0 && filtering && unfiltered !== null && unfiltered.length > 0 ? (
+        <EmptyRow>Nothing matches these filters.</EmptyRow>
       ) : issued.length === 0 ? (
         <EmptyRow>
           {expiredCount > 0 && !includeExpired
@@ -335,11 +389,14 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
       ) : (
         visible.map((tx) => (
           <IssuedCouponRow
-            key={tx.id}
+            // Keyed by the filter too, so a switch cross-fades the new set in rather than
+            // snapping it (`swap-in`, opacity only, which reduced motion keeps).
+            key={`${filters.type}:${filters.paid}:${tx.id}`}
             tx={tx}
             now={state?.loadedAt ?? 0}
             claimedMinor={claimedByRow.get(tx.id) ?? 0}
             stallPubkey={stallPubkey}
+            tags
           />
         ))
       )}
@@ -1043,13 +1100,17 @@ function IssuedCouponRow({
   now,
   claimedMinor,
   stallPubkey,
+  tags = false,
 }: {
   tx: WalletTransaction
   now: number
   /** Sum of the claims against this voucher, see `claimedByRow`. */
   claimedMinor: number
   stallPubkey?: string
+  /** Kind and payment tags, on the Vouchers list where the filters name them. */
+  tags?: boolean
 }) {
+  const paidBy = tags ? paidByOf(tx) : undefined
   // Expiry is the one thing a merchant gets asked about after the sale ("how
   // long do I have?"), so it leads the second line rather than hiding in detail.
   // `now` is the load time, not a fresh clock read — see useMerchantTransactions.
@@ -1073,7 +1134,7 @@ function IssuedCouponRow({
       // own details, for the reader who wants the movement rather than the
       // coupon.
       to={`/merchant/coupon/${encodeURIComponent(tx.voucherId ?? '')}`}
-      className="flex items-center gap-3 p-4 press-row"
+      className={`flex items-center gap-3 p-4 press-row${tags ? ' swap-in' : ''}`}
     >
       {/*
         How much has come back, in place of the clock this row used to carry.
@@ -1089,6 +1150,12 @@ function IssuedCouponRow({
         <p className="truncate font-medium text-mono-900 dark:text-mono-50">
           {tx.memo || 'Voucher issued'}
         </p>
+        {tags && (
+          <span className="mt-1 flex gap-1">
+            <Tag>{voucherKindOf(tx) === 'cashlink' ? 'Cashlink' : 'Voucher'}</Tag>
+            {paidBy && <Tag>{paidBy === 'card' ? 'Card' : 'Counter'}</Tag>}
+          </span>
+        )}
         <p className="truncate text-sm text-mono-500">
           {/*
             No status beyond expiry, deliberately. Whether the customer has spent
