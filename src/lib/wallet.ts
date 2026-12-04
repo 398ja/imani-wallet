@@ -620,7 +620,7 @@ export async function recordAttestationReceipt(
 export async function recordCashbackStatus(
   id: string,
   reading: { status: string; claimedAt?: number },
-): Promise<void> {
+): Promise<boolean> {
   try {
     await getWallet().updateTransaction(id, {
       cashbackStatus: reading.status,
@@ -628,8 +628,11 @@ export async function recordCashbackStatus(
     } as unknown as Partial<TransactionRow>)
     // The detail screen is open on this very row — see recordAttestationReceipt.
     notifyWalletChanged()
+    return true
   } catch (error) {
     console.error('[wallet] cashback status not recorded', error)
+    // Said, not thrown: a caller dating "last checked" must not count an answer it lost.
+    return false
   }
 }
 

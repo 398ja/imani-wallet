@@ -123,6 +123,15 @@
   }
 
   /*
+   * A filtered list's new rows cross-fading in. Opacity only: the rows did not
+   * come from anywhere, so they should not travel, and that also makes it the
+   * reduced-motion-safe form already.
+   */
+  .swap-in {
+    animation: swap-in 180ms ease-out;
+  }
+
+  /*
    * An inline panel opening out of the row that owns it — a confirmation, an
    * expanded detail. Distinct from `materialize`: that one SCALES, which is
    * right for a popover floating above the page and wrong here, because this
@@ -189,6 +198,30 @@
       opacity: 0;
     }
   }
+
+  /* The key backup icon asking for attention: a slow fade, not a flash. */
+  .key-blink {
+    animation: key-blink var(--key-blink-period, 1.6s) ease-in-out infinite;
+  }
+
+  /* Urgency sets the pace: red faster than orange, orange faster than the local-only green. */
+  .key-blink-red {
+    --key-blink-period: 1s;
+  }
+
+  .key-blink-orange {
+    --key-blink-period: 1.4s;
+  }
+
+  .key-blink-green {
+    --key-blink-period: 1.8s;
+  }
+
+  @keyframes key-blink {
+    50% {
+      opacity: 0.25;
+    }
+  }
 }
 
 /* Hide scrollbar but keep functionality */
@@ -215,7 +248,8 @@
   }
 
   .materialize,
-  .expand-row {
+  .expand-row,
+  .key-blink {
     animation: none;
   }
 
@@ -317,4 +351,47 @@
 [data-sonner-toaster] [data-sonner-toast] .sonner-loader {
   position: static;
   transform: none;
+}
+
+/*
+ * A critically damped spring (damping 1, response about 0.4s) as a CSS `linear()` curve, for
+ * the pass pile's lift and settle. Unlayered, so it outranks `.pressable`'s 100ms press timing
+ * on the same element. Motion off: no travel, the change simply lands.
+ */
+.spring {
+  transition-timing-function: linear(0, 0.06 2%, 0.22 6%, 0.45 12%, 0.68 20%, 0.84 29%, 0.93 38%, 0.975 48%, 0.992 60%, 1);
+  transition-duration: 420ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spring { transition-duration: 0ms; }
+}
+@keyframes swap-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/*
+ * Home's total (HomeTotal): the next currency's figure cross-fades in, its 3px blur clearing.
+ * Opacity and filter only, no travel. Reduced motion: no animation at all (the component also
+ * skips the class, this is the belt to that brace).
+ */
+@keyframes total-fade {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+.total-fade {
+  animation: total-fade 220ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .total-fade { animation: none; }
 }

@@ -71,7 +71,11 @@ import {
 } from './pages/MerchantRecordPages'
 import { MerchantEditPage } from './pages/MerchantEditPage'
 import { PaymentsSettingsPage } from './pages/PaymentsSettingsPage'
+import { StripeConnectedPage } from './pages/StripeConnectedPage'
 import { NotificationSettingsPage } from './pages/NotificationSettingsPage'
+import { ReceiptSettingsPage } from './pages/ReceiptSettingsPage'
+import { ReceiptAckPrompt } from './components/ReceiptAckPrompt'
+import { FirstRunPrompts } from './components/FirstRunPrompts'
 import { SellPage } from './pages/SellPage'
 import { CashbackIssuePage } from './pages/CashbackIssuePage'
 import { MerchantDashboardPage } from './pages/MerchantDashboardPage'
@@ -87,11 +91,14 @@ import { finishCashlinkIntentsNow, finishPendingCashlinkClaims, reconcileGiftLin
 import { runCashlinkExpiryNoticesAfterReconcile } from './lib/cashlinkExpiryNotice'
 import { BuyPage } from './pages/BuyPage'
 import { BuyCancelledPage, BuyDonePage } from './pages/BuyReturnPages'
+import { MonthlyPaymentDetailPage, MonthlyPaymentsPage } from './pages/MonthlyPaymentsPages'
 import { PublicProfilePage } from './pages/PublicProfilePage'
 import { CouponsPage, ExpiringCouponsPage, TransactionsPage } from './pages/RecordListPages'
 import { useExpiryReminders } from './hooks/useExpiryReminders'
-import { CouponPage, TransactionPage } from './pages/RecordDetailPages'
+import { CouponRedirect, TransactionPage } from './pages/RecordDetailPages'
 import { ScanPage } from './pages/ScanPage'
+import { ReceiptCheckPage } from './pages/ReceiptCheckPage'
+import { ReceiptScanPage } from './pages/ReceiptScanPage'
 import { PayPage } from './pages/PayPage'
 import { UseOnlinePage } from './pages/UseOnlinePage'
 import { checkoutCodesEnabled } from './lib/checkoutCodePorts'
@@ -593,6 +600,10 @@ function AuthedApp({ pubkey, onLoggedOut }: { pubkey: string; onLoggedOut: () =>
       {restoring && <RestoringVouchers />}
       {/* #332, #339: a quiet, dismissible link for an account with no handle, on Home only. Never a gate. */}
       <FinishProfilePrompt profile={profile} />
+      {/* Spec 049 FR-017: asked once, at the first received payment it could confirm. Home only. */}
+      <ReceiptAckPrompt />
+      {/* Asked once each on Home, like the receipt question: notifications, then health checks. Not on a till. */}
+      {terminal.actor === null && <FirstRunPrompts pubkey={pubkey} stall={merchant !== null} />}
       <Routes>
         {/*
           The role split. A merchant gets a different home and the two money
@@ -696,6 +707,11 @@ function AuthedApp({ pubkey, onLoggedOut }: { pubkey: string; onLoggedOut: () =>
             {terminal.actor === null && (
               <>
                 <Route path="/merchant/transactions" element={<MerchantTransactionsPage />} />
+                {/* Spec 049: the owner's receipt scanner, opened from Transactions. */}
+                <Route
+                  path="/receipts/scan"
+                  element={<ReceiptScanPage back={{ to: '/merchant/transactions', label: 'Transactions' }} />}
+                />
                 <Route path="/merchant/coupons" element={<IssuedCouponsPage stallPubkey={pubkey} />} />
                 {/* The full list behind the dashboard's capped "Expiring soon". */}
                 <Route path="/merchant/expiring" element={<ExpiringVouchersPage />} />
@@ -722,6 +738,8 @@ function AuthedApp({ pubkey, onLoggedOut }: { pubkey: string; onLoggedOut: () =>
           </>
         )}
         <Route path="/scan" element={<ScanPage />} />
+        {/* Spec 049: a scanned receipt, checked. The code arrives in router state only. */}
+        <Route path="/receipt/check" element={<ReceiptCheckPage />} />
         {/* A terminal setup code scanned, or a setup link opened, on a device that holds a
             personal wallet (#160 owner report). A terminal is a fresh identity on its own
             device, so this explains rather than sets anything up. */}
@@ -761,7 +779,7 @@ function AuthedApp({ pubkey, onLoggedOut }: { pubkey: string; onLoggedOut: () =>
         <Route path="/merchants/:pubkey/coupons" element={<VouchersRedirect />} />
         <Route path="/coupons/expiring" element={<ExpiringCouponsPage pubkey={pubkey} />} />
         <Route path="/merchants/:pubkey/transactions" element={<TransactionsPage />} />
-        <Route path="/coupon/:tokenId" element={<CouponPage />} />
+        <Route path="/coupon/:tokenId" element={<CouponRedirect />} />
         <Route
           path="/transaction/:id"
           element={<TransactionPage pubkey={pubkey} trading={trading} />}
@@ -800,6 +818,9 @@ function AuthedApp({ pubkey, onLoggedOut }: { pubkey: string; onLoggedOut: () =>
             have no stall record, and selling is chosen at registration. Only the
             trading SCREENS are gated on `active` (see `canTrade`). */}
         <Route path="/settings" element={<SettingsPage merchant={merchant !== null} stallPubkey={pubkey} />} />
+        {/* Monthly payments: every account that pays a stall monthly (monthly payments spec). */}
+        <Route path="/settings/monthly-payments" element={<MonthlyPaymentsPage buyerPubkey={pubkey} />} />
+        <Route path="/settings/monthly-payments/:planId" element={<MonthlyPaymentDetailPage buyerPubkey={pubkey} />} />
         {/* Every role: what is running, the legal pages, support (no predicate). */}
         <Route path="/settings/about" element={<AboutPage />} />
         {/* #589: only reachable with a support snapshot code; the page hides itself when unconfigured. */}
@@ -824,6 +845,8 @@ function AuthedApp({ pubkey, onLoggedOut }: { pubkey: string; onLoggedOut: () =>
           path="/settings/notifications"
           element={<NotificationSettingsPage pubkey={pubkey} />}
         />
+        {/* Every account: anyone can be paid, and the answer must stay changeable (FR-017). */}
+        <Route path="/settings/receipts" element={<ReceiptSettingsPage />} />
         <Route
           path="/settings/payments"
           element={
@@ -837,6 +860,9 @@ function AuthedApp({ pubkey, onLoggedOut }: { pubkey: string; onLoggedOut: () =>
             )
           }
         />
+        {/* Stripe's OAuth return. Not merchant-gated: the merchant record may still be loading,
+            and the one-time code must be stripped from the URL on first render regardless. */}
+        <Route path="/settings/payments/stripe-connected" element={<StripeConnectedPage />} />
         <Route
           path="/settings/ledger"
           element={

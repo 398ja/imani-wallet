@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Banknote, Check, Copy, Info, QrCode, Tag } from 'lucide-react'
+import { Check, Copy, Info, QrCode, Tag } from 'lucide-react'
 import QRCode from 'qrcode'
 
 import { Avatar, BackLink, Centered, RemoteImage, Screen } from '../components/ui'
@@ -10,6 +10,7 @@ import { checkoutCodesEnabled } from '../lib/checkoutCodePorts'
 import { merchantBranding } from '../lib/branding'
 import { handleLabel, UNKNOWN_STALL } from '../lib/format'
 import { toRecipientPubkey } from '../lib/issue'
+import { StallBadges } from '../components/StallBadges'
 import { fetchMerchantRecord, merchantStatus, type MerchantProfile, type MerchantStatus } from '../lib/merchant'
 import type { MerchantBranding } from '../lib/pass'
 
@@ -302,6 +303,11 @@ export function PublicProfilePage({ viewerPubkey }: { viewerPubkey?: string }) {
             </>
           )}
         </div>
+        {/* What the stall offers, on the card that names it: open or closed, online payments, its
+            shop and gifting page, and its currency (which used to be a field of its own below). */}
+        <div className="-mt-1 px-5 pb-5">
+          <StallBadges pubkey={pubkey} record={record} nip05={branding.nip05} align="start" />
+        </div>
       </div>
 
       {/* Buying comes FIRST, above the description. It is the reason a shopper
@@ -343,22 +349,6 @@ export function PublicProfilePage({ viewerPubkey }: { viewerPubkey?: string }) {
       {record?.categories && record.categories.length > 0 && (
         <Field icon={Tag} label="Sells">
           <p className="text-mono-900 dark:text-mono-50">{record.categories.join(' · ')}</p>
-        </Field>
-      )}
-
-      {/* What their vouchers are denominated in. Worth showing to somebody about
-          to buy one: a stall issuing in a currency the shopper does not hold is
-          a fact better learned here than at the card form. */}
-      {/* `Banknote`, not `Store`: this line is about MONEY, and a shopfront
-          glyph beside "GBP" reads as another fact about the premises. `Store`
-          is used elsewhere in the app for actual stalls, which is exactly what
-          made it wrong here — the same icon meaning two things is worse than a
-          plain one. */}
-      {record?.issuanceCurrency && (
-        <Field icon={Banknote} label="Vouchers issued in">
-          <p className="text-mono-900 dark:text-mono-50">
-            {record.issuanceCurrency.toUpperCase()}
-          </p>
         </Field>
       )}
 

@@ -589,3 +589,80 @@ describe('one payment in several coupons (#94)', () => {
     expect(String((toasts[0]!.options as { id: string }).id)).toMatch(/^pending-(?!bundle)/)
   })
 })
+
+describe('c2b sender privacy on the "on its way" toast', () => {
+  // RECIPIENT is the stall. A c2b payment is one made with the stall's own voucher,
+  // so the envelope's issuer is the recipient.
+  const props = () => (toasts[0]!.message as { props: { pubkey?: string; fallbackName?: string } }).props
+  const named = (overrides: Record<string, unknown> = {}) =>
+    envelope({ sender: { pubkeyHex: SENDER, npub: SENDER_NPUB, displayName: 'Alice' }, ...overrides })
+
+  async function bell() {
+    const { listNotifications } = await import('../notifications/inbox')
+    return listNotifications(RECIPIENT)
+  }
+
+  it('does not name the customer when a stall is paid with its own voucher (c2b)', async () => {
+    respondWith([named({ issuerPubkeyHex: RECIPIENT })])
+    startIncomingNotifications(RECIPIENT)
+    await settle()
+
+    expect(toasts).toHaveLength(1)
+    expect(props().pubkey).toBeUndefined()
+    expect(props().fallbackName).toBeUndefined()
+    const rows = await bell()
+    expect(rows[0]!.body).not.toContain('Alice')
+    expect(rows[0]!.body).not.toContain('someone')
+  })
+
+  it('matches the issuer case-insensitively, as the arrival toast does', async () => {
+    respondWith([named({ issuerPubkeyHex: RECIPIENT.toUpperCase() })])
+    startIncomingNotifications(RECIPIENT)
+    await settle()
+    expect(props().pubkey).toBeUndefined()
+  })
+
+  it('names the sender of another issuer voucher (c2c)', async () => {
+    respondWith([named({ issuerPubkeyHex: 'b'.repeat(64) })])
+    startIncomingNotifications(RECIPIENT)
+    await settle()
+
+    expect(props().pubkey).toBe(SENDER)
+    expect((await bell())[0]!.body).toContain('from Alice')
+  })
+
+  it('names the stall that paid a customer (b2c)', async () => {
+    respondWith([named({ issuerPubkeyHex: SENDER })])
+    startIncomingNotifications(RECIPIENT)
+    await settle()
+    expect(props().pubkey).toBe(SENDER)
+  })
+
+  it('names the sender as before when an older gateway sends no issuer', async () => {
+    respondWith([named()])
+    startIncomingNotifications(RECIPIENT)
+    await settle()
+
+    expect(props().pubkey).toBe(SENDER)
+    expect(props().fallbackName).toBe('Alice')
+    expect((await bell())[0]!.body).toContain('from Alice')
+  })
+
+  it('does not name the customer on a c2b payment in several coupons', async () => {
+    const BUNDLE = 'abcdefabcdefabcdefabcdefabcdefab'
+    respondWith([
+      named({
+        issuerPubkeyHex: RECIPIENT,
+        correlation: { deliveryEventId: 'evt-1', bundleId: BUNDLE, bundleTotal: 8, bundlePartCount: 2 },
+      }),
+    ])
+    startIncomingNotifications(RECIPIENT)
+    await settle()
+
+    expect(props().pubkey).toBeUndefined()
+    expect(props().fallbackName).toBeUndefined()
+    const rows = await bell()
+    expect(rows[0]!.body).not.toContain('Alice')
+    expect(rows[0]!.body).not.toContain('someone')
+  })
+})

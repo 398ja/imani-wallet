@@ -186,7 +186,7 @@ export async function reportLicence(options: ReportOptions): Promise<ReportOutco
 const inFlight = new Map<string, Promise<ReportOutcome>>()
 
 async function reportOnce(options: ReportOptions): Promise<ReportOutcome> {
-  // nosemgrep: imani-caller-supplied-clock
+  // nosemgrep: semgrep.imani-caller-supplied-clock
   // CLIENT-side and app-built: only decides whether to send, the server decides with its own clock.
   const now = options.now ?? Math.floor(Date.now() / 1000)
   const load = options.loadRows ?? listVouchers

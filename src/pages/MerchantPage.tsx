@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, Link } from 'react-router-dom'
 import { Send } from 'lucide-react'
 
 import {
@@ -10,21 +10,23 @@ import {
   SeeAll,
   EmptyRow,
   Centered,
-  Pass,
   SkeletonLine,
   HistoryListItem,
 } from '../components/ui'
 import { listVouchers, transactionsWith, onWalletChanged, walletIsOpen } from '../lib/wallet'
-import { findMerchantWithHistory, couponsFor, type Merchant } from '../lib/merchants'
+import { findMerchantWithHistory, couponsFor, totalFaceValue, type Merchant } from '../lib/merchants'
+import { OPEN_H, PileCard } from '../components/ui/PassPile'
 import { countVouchers } from '../lib/voucherCount'
 import { soonestExpiring } from '../lib/couponExpiry'
 import { StallExpiryCue } from '../components/ui/ExpiryBadge'
 import { useExpiryClock } from '../hooks/useExpiryReminders'
-import { toMerchantPass, EMPTY_BRANDING, type MerchantBranding } from '../lib/pass'
+import { EMPTY_BRANDING, type MerchantBranding } from '../lib/pass'
 import { useBranding } from '../hooks/useBranding'
 import { fetchMerchantRecord, type MerchantProfile } from '../lib/merchant'
 import { LocationMap } from '../components/LocationMap'
+import { StallBadges } from '../components/StallBadges'
 import { CouponCodeAction, MerchantActions } from '../components/MerchantActions'
+import { StallMonthlyLine } from '../components/MonthlyPaymentNotices'
 import { checkoutCodesEnabled } from '../lib/checkoutCodePorts'
 import type { WalletTransaction } from '../lib/transactions'
 import { entryKey, groupHistory } from '../lib/historyGroups'
@@ -181,14 +183,23 @@ export function MerchantPage({ viewerPubkey }: { viewerPubkey?: string }) {
 
       {merchant !== null ? (
         <div className="mb-6">
-          <Pass
-            pass={toMerchantPass(merchant, branding)}
-            loadingIssuer={loadingIssuer}
-            to={`/merchants/${pubkey}/vouchers`}
-          />
-          <p className="mt-2 text-center text-sm text-mono-500">
-            {couponCount === 1 ? '1 voucher' : `${couponCount} vouchers`} · tap to see them
-          </p>
+          {/* The same card the pile on Home shows, so a tap there carries it over. */}
+          <Link to={`/merchants/${pubkey}/vouchers`} className="pressable block">
+            <PileCard
+              item={{
+                key: pubkey,
+                pubkey,
+                fallbackName: merchant.name,
+                total: totalFaceValue(merchant),
+                unit: merchant.groups[0]?.unit ?? '',
+                decimals: merchant.groups[0]?.decimals ?? 0,
+                count: couponCount,
+                expiring: soonest?.state,
+              }}
+              height={OPEN_H}
+            />
+          </Link>
+          <p className="mt-2 text-center text-sm text-mono-500">Tap the card to see your vouchers</p>
           <StallExpiryCue soonest={soonest} />
         </div>
       ) : (
@@ -198,6 +209,11 @@ export function MerchantPage({ viewerPubkey }: { viewerPubkey?: string }) {
           description={record?.storeDescription}
         />
       )}
+
+      {/* What the stall offers, at a glance, for a customer and a stranger alike. */}
+      <div className="-mt-2 mb-6">
+        <StallBadges pubkey={pubkey} record={record} nip05={branding.nip05} />
+      </div>
 
       <div className="mb-6 grid gap-3">
         {/* Buy and Pay side by side, always drawn, disabled with a reason
@@ -214,6 +230,7 @@ export function MerchantPage({ viewerPubkey }: { viewerPubkey?: string }) {
         ) : (
           <MerchantActions pubkey={pubkey} acceptsCards={acceptsCards} viewerPubkey={viewerPubkey} />
         )}
+        {!isSelf && <StallMonthlyLine buyerPubkey={viewerPubkey} stallPubkey={pubkey} />}
 
         {/* Send and Coupon code, one row down and quieter. Send is a different errand from
             Pay: Pay hands this stall its own coupon back at the till, Send gives one to a

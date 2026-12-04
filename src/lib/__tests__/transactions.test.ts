@@ -204,6 +204,26 @@ describe('transactionLabel', () => {
     expect(at('issued')).toBe('Issued')
     expect(at('received')).toBe('Received')
   })
+
+  // Sending a stall's coupon to that same stall is paying it: the Send screen already says "Paid",
+  // and the history must agree. Rows written before this fix carry no flag, so the rule is read
+  // off the row itself (recipient == the coupon's issuer).
+  it('calls a send to the stall that issued the coupon "Paid"', () => {
+    const STALL = 'a'.repeat(64)
+    const FRIEND = 'b'.repeat(64)
+    const send = (to: string) =>
+      transactionLabel(
+        toTransaction(
+          buildSentTransaction({
+            tokenId: 't'.repeat(32), amount: 500, unit: 'gbp', decimals: 2,
+            merchantId: STALL, recipientPubkey: to, at: 1,
+          }),
+        ),
+      )
+    expect(send(STALL)).toBe('Paid')
+    expect(send(STALL.toUpperCase())).toBe('Paid')
+    expect(send(FRIEND)).toBe('Sent')
+  })
 })
 
 describe('buildSentTransaction', () => {
@@ -274,19 +294,18 @@ describe('otherParty', () => {
       ...over,
     }) as WalletTransaction
 
-  it('names the customer on a redemption taken at my own till', () => {
-    // The reported bug: merchantId is ME here, so reading the other party off
-    // it put my own stall's name on every redemption I accepted.
-    expect(otherParty(tx({ merchantId: ME, counterparty: CUSTOMER }), ME)).toEqual({
-      pubkey: CUSTOMER,
-      label: 'Customer',
-    })
+  it('names nobody on a redemption taken at my own till (c2b privacy)', () => {
+    // Neither my own stall (the old bug) nor the customer: a stall is not shown
+    // who paid it. The row still carries the customer as `counterparty`.
+    const row = tx({ merchantId: ME, counterparty: CUSTOMER })
+    expect(otherParty(row, ME)).toBeUndefined()
+    expect(row.counterparty).toBe(CUSTOMER)
   })
 
-  it('names the customer on a coupon I issued', () => {
-    expect(
-      otherParty(tx({ type: 'issued', direction: 'out', merchantId: ME, counterparty: CUSTOMER }), ME),
-    ).toEqual({ pubkey: CUSTOMER, label: 'Customer' })
+  it('withholds the customer on a coupon I issued (C2B privacy), keeping them on the row', () => {
+    const row = tx({ type: 'issued', direction: 'out', merchantId: ME, counterparty: CUSTOMER })
+    expect(otherParty(row, ME)).toBeUndefined()
+    expect(row.counterparty).toBe(CUSTOMER)
   })
 
   it('names the stall on a coupon I hold as a customer', () => {

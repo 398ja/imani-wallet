@@ -4,7 +4,8 @@ import { Check } from 'lucide-react'
 
 import { CancelCashback, ClaimLinkPanel } from '../components/CashbackClaimLink'
 
-import { Button, Screen, BackLink, PageHeader, Alert, Panel, Input } from '../components/ui'
+import { Button, Screen, BackLink, PageHeader, Alert, Panel, Input, AmountEntry } from '../components/ui'
+import { SwipeToConfirm } from '../components/ui/SwipeToConfirm'
 import type { IssuedCashback } from '../lib/cashback'
 import { createCashbackIssuer } from '../lib/cashbackIssue'
 import { useLiveCashbackStatus } from '../lib/cashbackLiveStatus'
@@ -208,12 +209,12 @@ export function CashbackIssuePage({
       {error && <Alert>{error}</Alert>}
 
       <Panel className="p-4">
-        <Input
+        <AmountEntry
           label={`Amount (${merchant.issuanceCurrency})`}
-          inputMode="decimal"
-          placeholder="0.00"
+          currency={merchant.issuanceCurrency}
+          decimals={decimals}
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={setAmount}
           autoFocus
         />
         <div className="mt-4">
@@ -234,14 +235,14 @@ export function CashbackIssuePage({
         {expiryDays} {expiryDays === 1 ? 'day' : 'days'}, once.
       </p>
 
-      <Button
-        size="lg"
-        className="mt-4 w-full"
-        disabled={minor === null || busy}
-        onClick={() => void submit()}
-      >
-        {busy ? 'Creating the Cashlink…' : 'Create Cashlink'}
-      </Button>
+      <SwipeToConfirm
+        className="mt-4"
+        label="Create Cashlink"
+        busy={busy}
+        busyLabel="Creating the Cashlink…"
+        disabled={minor === null}
+        onConfirm={() => void submit()}
+      />
     </Screen>
   )
 }

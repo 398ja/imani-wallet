@@ -24,17 +24,36 @@ type Row = Pick<VoucherRow, 'token' | 'face_value'> & { voucher_id?: string | nu
 
 /** What one row reads as for a total, or null when it cannot be read (then it counts as stored). */
 function readable(row: Row): { voucherId: string; exact: number; credit: number; faceCap: number } | null {
+  // Only active money is rounded together: anything else counts as stored.
+  const status = String(row.status ?? '').toLowerCase()
+  if (status !== '' && status !== 'active') return null
+  const facts = tokenFacts(row.token)
+  // A stored figure that is not the token's own credit (give or take the gateway's rounding of a
+  // split) was set on purpose (#384 shares, a restated carve): it is summed as stored.
+  if (!facts || typeof row.face_value !== 'number' || Math.abs(row.face_value - facts.credit) > 1) return null
+  return facts
+}
+
+type TokenFacts = { voucherId: string; exact: number; credit: number; faceCap: number }
+const factsByToken = new Map<string, TokenFacts | null>()
+
+/** What a token says about its own value, null when locked or unreadable. A pure function of the token, so kept. */
+function tokenFacts(token: string): TokenFacts | null {
+  if (typeof token !== 'string') return tokenFactsOf(token)
+  const hit = factsByToken.get(token)
+  if (hit !== undefined) return hit
+  const facts = tokenFactsOf(token)
+  if (factsByToken.size >= 4096) factsByToken.clear()
+  factsByToken.set(token, facts)
+  return facts
+}
+
+function tokenFactsOf(token: string): TokenFacts | null {
   try {
-    // Only active money is rounded together: anything else counts as stored.
-    const status = String(row.status ?? '').toLowerCase()
-    if (status !== '' && status !== 'active') return null
-    if (tokenProofs(row.token).some((p) => voucherOfProof(p)?.lockKey)) return null
-    const parsed = parseVoucherToken(row.token)
+    if (tokenProofs(token).some((p) => voucherOfProof(p)?.lockKey)) return null
+    const parsed = parseVoucherToken(token)
     const { faceValue: credit } = creditableFaceValue(parsed)
-    // A stored figure that is not the token's own credit (give or take the gateway's rounding of a
-    // split) was set on purpose (#384 shares, a restated carve): it is summed as stored.
-    if (typeof row.face_value !== 'number' || Math.abs(row.face_value - credit) > 1) return null
-    return { voucherId: `${parsed.voucher.voucherId}|${parsed.mintUrl}|${parsed.voucher.unit}`, exact: exactFaceValue(parsed), credit, faceCap: parsed.voucher.faceValue }
+    return Object.freeze({ voucherId: `${parsed.voucher.voucherId}|${parsed.mintUrl}|${parsed.voucher.unit}`, exact: exactFaceValue(parsed), credit, faceCap: parsed.voucher.faceValue })
   } catch {
     return null
   }

@@ -35,6 +35,7 @@ import { createElement } from 'react'
 import { toast } from 'sonner'
 
 import { IncomingPaymentToast } from '../components/ui/IncomingPaymentToast'
+import { isC2BArrival } from './transactions'
 import { licenceSellerPubkey } from './licenceStatus'
 import { createBoundedSet, createPersistentBoundedSet } from './boundedSet'
 import { createAccountStore } from './accountStore'
@@ -197,6 +198,22 @@ export function formatEnvelopeTotal(env: IncomingPaymentNotificationEnvelope): s
  * the kind-0 profile itself, so the toast can go up on the drain tick without
  * waiting for a fetch, and fills in the face and handle when they arrive.
  */
+/**
+ * A c2b payment: the stall is being paid with its own voucher, so the toast and
+ * bell row do not name the customer. The sender stays in the envelope and on the
+ * stored transaction row; only what is shown changes. An envelope with no issuer
+ * (older gateway) is never c2b, so it reads as it always did.
+ */
+function isC2BEnvelope(env: IncomingPaymentNotificationEnvelope, recipient: string): boolean {
+  const issuer = typeof env.issuerPubkeyHex === 'string' ? env.issuerPubkeyHex : undefined
+  return isC2BArrival(issuer, recipient)
+}
+
+/** "FCFA 4 from Alice", or just "FCFA 4" when the payer is not to be named. */
+function fromWhom(amount: string, name: string | undefined, hidden: boolean): string {
+  return hidden ? amount : `${amount} from ${name ?? 'someone'}`
+}
+
 function raiseToast(env: IncomingPaymentNotificationEnvelope, pubkey: string): boolean {
   if (hasSeen(pubkey, env.notificationId)) return false
   // Marked BEFORE the toast, not after: `toast()` can throw if the Toaster is
@@ -204,8 +221,10 @@ function raiseToast(env: IncomingPaymentNotificationEnvelope, pubkey: string): b
   // on the next tick.
   markSeen(pubkey, env.notificationId)
 
+  const c2b = isC2BEnvelope(env, pubkey)
   const message = createElement(IncomingPaymentToast, {
-    pubkey: env.sender.pubkeyHex,
+    // C2B: a stall is not shown who paid it.
+    pubkey: c2b ? undefined : env.sender.pubkeyHex,
     // NOT `env.total.display`, which the gateway pre-formats with the same
     // wrong decimals it stamps everywhere else: a real FCFA 2 payment arrives
     // on the queue as "0.02 XAF" (observed on staging, notificationId
@@ -214,8 +233,8 @@ function raiseToast(env: IncomingPaymentNotificationEnvelope, pubkey: string): b
     // exactly as the settlement toast does. Falls back to the server's string
     // only when there is no unit to reason about.
     amount: formatEnvelopeTotal(env),
-    fallbackName: env.sender.displayName ?? undefined,
-    fallbackPicture: env.sender.picture ?? undefined,
+    fallbackName: c2b ? undefined : (env.sender.displayName ?? undefined),
+    fallbackPicture: c2b ? undefined : (env.sender.picture ?? undefined),
   })
 
   // A stable id so a same-notification re-render (e.g. React StrictMode double
@@ -296,7 +315,7 @@ function handleInboundEnvelope(raw: unknown, recipientPubkeyHex: string): string
     id: env.notificationId,
     type: 'voucher_received',
     title: 'Payment on its way',
-    body: `${formatEnvelopeTotal(env)} from ${env.sender.displayName ?? 'someone'}`,
+    body: fromWhom(formatEnvelopeTotal(env), env.sender.displayName ?? undefined, isC2BEnvelope(env, recipientPubkeyHex)),
     // Not `/receive`: this is advance notice of money arriving, and the wallet
     // home is where the balance it will land in is shown.
     url: '/',
@@ -327,6 +346,8 @@ interface PendingBundle {
   parts: Record<string, number>
   /** A later part disagreed with this bundle. Said on the row, never hidden. */
   conflict?: boolean
+  /** Paid with the recipient's own voucher: never name the payer (c2b). */
+  c2b?: boolean
   updatedAt: number
 }
 
@@ -383,8 +404,11 @@ function announceBundlePart(env: IncomingPaymentNotificationEnvelope, pubkey: st
     declaredTotal,
     declaredCount,
     parts: {},
+    c2b: isC2BEnvelope(env, pubkey) || undefined,
     updatedAt: Date.now(),
   }
+  // Any c2b part makes the whole bundle c2b, so a later part cannot name the payer.
+  if (isC2BEnvelope(env, pubkey)) bundle.c2b = true
   // First declaration wins. A later one that differs is flagged, not adopted;
   // one first seen on a later part still counts if none came before.
   if (
@@ -436,10 +460,10 @@ function showPendingBundle(
     try {
       toast.success(
         createElement(IncomingPaymentToast, {
-          pubkey: bundle.sender,
+          pubkey: bundle.c2b ? undefined : bundle.sender,
           amount: headline,
-          fallbackName: env.sender.displayName ?? undefined,
-          fallbackPicture: env.sender.picture ?? undefined,
+          fallbackName: bundle.c2b ? undefined : (env.sender.displayName ?? undefined),
+          fallbackPicture: bundle.c2b ? undefined : (env.sender.picture ?? undefined),
           progress: partsLabel,
         }),
         {
@@ -458,7 +482,7 @@ function showPendingBundle(
     id: 'pending:bundle:' + bundle.bundleId,
     type: 'voucher_received',
     title: 'Payment on its way',
-    body: `${headline} from ${name} (${partsLabel}).${caveat}`,
+    body: `${fromWhom(headline, name, !!bundle.c2b)} (${partsLabel}).${caveat}`,
     url: '/',
   })
 }

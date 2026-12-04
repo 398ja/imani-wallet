@@ -110,7 +110,7 @@ function credentialFor(
 function tokenFor(credential: { lockedTo: string; role: TerminalRole }) {
   // Not IW-15: this BUILDS a signed test token from a test credential; nothing is read from
   // storage.
-  // nosemgrep: imani-role-from-local-storage
+  // nosemgrep: semgrep.imani-role-from-local-storage
   return buildLockedCredentialToken({
     stallKey: STALL_KEY,
     devicePubkey: credential.lockedTo,
@@ -531,7 +531,7 @@ describe('#160 phase 2: the credential arrives by DM, opened on the device', () 
 
     const published: unknown[] = []
     // The role is the verified offer's signed metadata, not a stored record.
-    // nosemgrep: imani-role-from-local-storage
+    // nosemgrep: semgrep.imani-role-from-local-storage
     await completeEnrolment(
       {
         stallPubkey: stall,

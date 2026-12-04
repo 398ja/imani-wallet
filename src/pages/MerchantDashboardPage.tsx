@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Clock } from 'lucide-react'
 
@@ -13,6 +13,7 @@ import {
 } from '../components/ui'
 import { SubscriptionNotice } from '../components/SubscriptionNotice'
 import { listTransactions, onWalletChanged } from '../lib/wallet'
+import { checkCashlinks } from '../lib/cashbackVouchers'
 import { toTransaction, type WalletTransaction } from '../lib/transactions'
 import {
   expiringSoon,
@@ -70,12 +71,22 @@ export function MerchantDashboardPage({
    * would leave both saying "3" forever.
    */
   const [expiring, setExpiring] = useState<WalletTransaction[]>([])
+  const cashlinksChecked = useRef(false)
 
   useEffect(() => {
     const load = async () => {
       // Only the transactions now. `listVouchers` used to be fetched alongside
       // for the "Taken in" total, which has gone — see the balance panel.
       const rows = (await listTransactions()).map(toTransaction)
+      // A Cashlink moves from "waiting" into the issued figures when a customer
+      // claims it, and this device only learns that by asking the gateway. Asked
+      // once per opening, held in a ref: each status written back fires the change
+      // event that reloads the figures, and picking another range reruns this
+      // effect, and neither must ask again.
+      if (!cashlinksChecked.current) {
+        cashlinksChecked.current = true
+        void checkCashlinks(pubkey, rows)
+      }
       const now = Date.now()
       setOwed(outstandingLiability(rows, { pubkey, unit: merchant.issuanceCurrency, now }))
       // `Date.now()` here in the effect, not in the render body — an expiry that
@@ -147,6 +158,35 @@ export function MerchantDashboardPage({
             {stats === null ? '…' : money(stats.totalIssuedValue)}
           </p>
         </div>
+        {/* Cashlinks count as issued when a customer claims them, so the ones
+            nobody has claimed yet are in neither figure above. Shown here rather
+            than left out, because each can still be claimed and become owed.
+            Absent when there are none, like "Expiring soon" below. */}
+        {stats !== null && stats.cashlinks.waiting.count > 0 && (
+          <div
+            className="mt-3 flex items-start gap-3 border-t border-dashed border-mono-300 pt-3 dark:border-mono-700"
+            data-testid="cashlinks-waiting"
+          >
+            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <div className="flex justify-between gap-3">
+                <p className="font-medium text-mono-900 dark:text-mono-50">
+                  Cashlinks waiting to be claimed
+                </p>
+                <p className="font-medium text-mono-900 dark:text-mono-50">
+                  {money(stats.cashlinks.waiting.value)}
+                </p>
+              </div>
+              <p className="mt-0.5 text-sm text-mono-500">
+                {stats.cashlinks.waiting.count} link{stats.cashlinks.waiting.count === 1 ? '' : 's'}.
+                Not in the totals above until a customer claims them.
+              </p>
+              <Link to="/merchant/coupons" className="mt-1 inline-block text-sm font-medium text-mono-700 underline dark:text-mono-300">
+                See your Cashlinks
+              </Link>
+            </div>
+          </div>
+        )}
       </Panel>
 
       {/*
@@ -217,7 +257,15 @@ export function MerchantDashboardPage({
         <>
           {/* The five possa shows: issued, redeemed, rate, and the two values. */}
           <div className="mb-6 grid grid-cols-2 gap-3">
-            <Tile label="Vouchers issued" value={String(stats.issuedCount)} />
+            <Tile
+              label="Vouchers issued"
+              value={String(stats.issuedCount)}
+              hint={
+                stats.cashlinksClaimedCount > 0
+                  ? `incl. ${stats.cashlinksClaimedCount} Cashlink${stats.cashlinksClaimedCount === 1 ? '' : 's'} claimed`
+                  : undefined
+              }
+            />
             <Tile label="Came back" value={String(stats.redeemedCount)} />
             <Tile label="Value issued" value={money(stats.issuedValue)} />
             <Tile label="Value taken" value={money(stats.redeemedValue)} />
@@ -244,6 +292,19 @@ export function MerchantDashboardPage({
             */}
             <DetailRow label="Expiring soon" value={String(expiring.length)} />
             <DetailRow label="Expired" value={String(stats.expired)} />
+            {/* Not a voucher yet, so not in the counts above: see the panel at the top. */}
+            {stats.cashlinks.waiting.count > 0 && (
+              <DetailRow
+                label="Cashlinks waiting to be claimed"
+                value={String(stats.cashlinks.waiting.count)}
+              />
+            )}
+            {stats.cashlinks.attention.count > 0 && (
+              <DetailRow
+                label="Cashlinks that need a check"
+                value={String(stats.cashlinks.attention.count)}
+              />
+            )}
             {/*
               No "redeemed" or "revoked" row, which possa's snapshot has. Neither
               is knowable here: a coupon is bearer value in the customer's wallet
@@ -299,13 +360,24 @@ export function MerchantDashboardPage({
   )
 }
 
-function Tile({ label, value, wide }: { label: string; value: string; wide?: boolean }) {
+function Tile({
+  label,
+  value,
+  wide,
+  hint,
+}: {
+  label: string
+  value: string
+  wide?: boolean
+  hint?: string
+}) {
   return (
     <div
       className={`rounded-2xl border border-mono-200 p-4 dark:border-mono-800 ${wide ? 'col-span-2' : ''}`}
     >
       <p className="text-sm text-mono-500">{label}</p>
       <p className="mt-0.5 text-xl font-semibold text-mono-900 dark:text-mono-50">{value}</p>
+      {hint && <p className="mt-0.5 text-xs text-mono-500">{hint}</p>}
     </div>
   )
 }

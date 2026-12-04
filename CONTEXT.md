@@ -15,6 +15,18 @@ calls it, and what every count counts: one voucher is one voucher however many
 stored rows or proofs it is held as.
 _Avoid_: Coupon (that is the checkout code below), token, note, proof, part
 
+**Voucher id**:
+The UUID the stall minted for one issuance, signed into the voucher (`voucher_id`). What the
+voucher row shows and copies, and what support and the stall look a voucher up by (ADR 0021).
+A legacy or plain ecash row has none, and shows no id.
+_Avoid_: Issuance id, token id
+
+**Token fingerprint**:
+The wallet's own row key, the first 32 hex characters of `sha256(token)` (`token_id`). Changes whenever the proofs change, so it
+names a stored row, not a voucher. Shown only in a transaction's raw details. The support
+snapshot salts it before it leaves the device.
+_Avoid_: voucher id
+
 **Coupon code**:
 A code typed at an online shop's checkout that spends the customer's vouchers
 from one stall (#402). The only thing the app calls a coupon.
@@ -174,6 +186,18 @@ Neither a redemption nor an issuance by hand, so it is counted separately from
 both. Recorded as two rows, one in each party's own ledger, never as one shared
 record.
 _Avoid_: Sale, order, checkout
+
+**Instalment plan**:
+A customer paying a stall a set amount each month by card, receiving a voucher
+for each payment. Customer-facing name: Monthly payments. `RecurringPlan` in
+payment-adapter. Offered only when the stall publishes `acceptsInstalments` and
+its Stripe account is eligible (Imani bears no fees or losses).
+_Avoid_: Subscription, standing order, direct debit, plan
+
+**Instalment**:
+A single monthly payment within an instalment plan, each one a purchase that
+issues one voucher.
+_Avoid_: Charge (on any customer screen)
 
 **Obligation**:
 A voucher a stall owes because a purchase was paid. Recorded when payment is

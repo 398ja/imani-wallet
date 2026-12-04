@@ -20,14 +20,21 @@ import type { ReportTransaction as WalletTransaction } from './types.js'
 /** What a merchant's own records can say. */
 export interface MerchantStats {
   issuedCount: number
-  /** Face value issued inside the range. */
+  /** Face value issued inside the range. Cashlinks count from when they were claimed (`issuedAt`). */
   issuedValue: number
   /**
    * Face value of EVERY voucher this merchant has issued, in its issuance currency, whatever the
    * range: the overall total the dashboard shows beside what is outstanding. Same rows as
-   * `issuedValue` (`issued`, this unit), with no window.
+   * `issuedValue` (Sell coupons, and Cashlinks once claimed: see `issuedAt`), with no window.
    */
   totalIssuedValue: number
+  /** Of `issuedCount`, how many are Cashlinks claimed inside the range. */
+  cashlinksClaimedCount: number
+  /**
+   * This merchant's Cashlinks in its issuance currency, all time, by where each stands. Only
+   * `claimed` is in the issued figures; the rest are shown beside them. See `cashlinkState`.
+   */
+  cashlinks: CashlinkSummary
   /** Coupons THIS merchant issued that have come back as payment. */
   redeemedCount: number
   redeemedValue: number
@@ -89,6 +96,112 @@ function isOwnRedemption(tx: WalletTransaction, pubkey: string): boolean {
   return tx.direction === 'in' && tx.merchantId?.toLowerCase() === pubkey.toLowerCase()
 }
 
+/**
+ * Where a Cashlink stands, or `undefined` for a row that is not one.
+ *
+ * - `claimed`: a customer has it. From here on it is an issued voucher like a Sell coupon.
+ * - `waiting`: nobody has claimed it yet and the claim window is still open. Also a link whose
+ *   status has never been read: the app records only final statuses, so "not read yet" and
+ *   `Unclaimed` look the same, and both are money that can still be claimed.
+ * - `burnt`: expired or revoked. The gateway burns an unclaimed link, so nothing is owed. A link
+ *   past its claim window counts here even before the device has read `Expired`: it can no longer
+ *   be claimed, whatever the cache says.
+ * - `attention`: `ManualAttention`, a burn that failed and was parked for a person to look at.
+ *
+ * The status is a cache of the gateway's, refreshed by the app, so a claim made since the last
+ * refresh still reads as `waiting`.
+ */
+export type CashlinkState = 'claimed' | 'waiting' | 'burnt' | 'attention'
+
+export function cashlinkState(tx: WalletTransaction, now: number): CashlinkState | undefined {
+  if (tx.type !== 'cashback') return undefined
+  switch (tx.cashbackStatus) {
+    case 'Claimed':
+      return 'claimed'
+    case 'Expired':
+    case 'Revoked':
+      return 'burnt'
+    case 'ManualAttention':
+      return 'attention'
+    default:
+      // `expiresAt` on a Cashlink row is the CLAIM WINDOW (gateway-portal #58), which is exactly
+      // the question here.
+      return tx.expiresAt !== undefined && tx.expiresAt <= now ? 'burnt' : 'waiting'
+  }
+}
+
+/** How many Cashlinks, and their face value, in each state. */
+export type CashlinkSummary = Record<CashlinkState, { count: number; value: number }>
+
+/** `cashlinkState` totalled over one currency's rows. */
+export function cashlinkSummary(
+  transactions: readonly WalletTransaction[],
+  { unit, now }: { unit: string; now: number },
+): CashlinkSummary {
+  const out: CashlinkSummary = {
+    claimed: { count: 0, value: 0 },
+    waiting: { count: 0, value: 0 },
+    burnt: { count: 0, value: 0 },
+    attention: { count: 0, value: 0 },
+  }
+  for (const tx of transactions) {
+    if (tx.unit !== unit) continue
+    const state = cashlinkState(tx, now)
+    if (!state) continue
+    out[state].count += 1
+    out[state].value += Number.isFinite(tx.amount) ? tx.amount : 0
+  }
+  return out
+}
+
+/**
+ * When this row put a voucher into a customer's hands, or `undefined` if it has not (yet).
+ *
+ * A Sell coupon is issued when it is sold: the customer leaves the counter holding it. A Cashlink
+ * is issued when it is CLAIMED, not when it is created: until then nobody holds a voucher, and an
+ * unclaimed link is burnt when its window closes. So a Cashlink counts only once its status reads
+ * `Claimed`, dated at `claimedAt`, or at creation when the claim time was never recorded (the
+ * claim definitely happened, and dropping it would understate what is owed).
+ */
+export function issuedAt(tx: WalletTransaction): number | undefined {
+  if (tx.type === 'issued') return tx.at
+  if (tx.type === 'cashback' && tx.cashbackStatus === 'Claimed') {
+    // 0 is what an unparseable time normalises to: dating a claim to 1970 would drop it from
+    // every range while it stayed in the all-time total.
+    return tx.claimedAt !== undefined && tx.claimedAt > 0 ? tx.claimedAt : tx.at
+  }
+  return undefined
+}
+
+/**
+ * The rows that count as issued, each re-dated to the moment it was issued (`issuedAt`), and
+ * carrying the expiry of the VOUCHER a customer holds.
+ *
+ * For a Sell coupon that is its `expiresAt`. A claimed Cashlink's `expiresAt` is the claim window
+ * instead, which says nothing about the voucher behind it: that was minted when the link was
+ * created and lives for the stall's `voucherValidityDays` from then (gateway-portal #58), 0 being
+ * "never". Keeping the window would mark a voucher still in a customer's hands as expired, and
+ * drop it from what is owed, the day the window closes. A link recorded before the validity was
+ * kept on the row has no date this device can know, and is treated as not expiring: overstating
+ * what is owed is the safe side.
+ */
+export function issuedRows(transactions: readonly WalletTransaction[]): WalletTransaction[] {
+  return transactions.flatMap((tx) => {
+    const at = issuedAt(tx)
+    if (at === undefined) return []
+    if (tx.type === 'issued') return [tx]
+    const claimed = { ...tx, at }
+    delete claimed.expiresAt
+    const days = tx.voucherValidityDays
+    if (days !== undefined && Number.isFinite(days) && days > 0) {
+      claimed.expiresAt = tx.at + days * DAY_MS
+    }
+    return [claimed]
+  })
+}
+
+const issuances = issuedRows
+
 export function merchantStats(
   transactions: WalletTransaction[],
   {
@@ -102,14 +215,18 @@ export function merchantStats(
   // One currency only. Adding XAF to EUR would be a confident lie, the same
   // reason `walletTotals` reports per-unit rather than summing; the count of
   // what was left out is carried out so the screen can say so.
-  const inRange = transactions.filter((tx) => tx.at >= from && tx.at <= now)
-  const relevant = inRange.filter(
-    (tx) => tx.type === 'issued' || isOwnRedemption(tx, pubkey),
+  //
+  // Issuances are re-dated first (`issuedAt`), so a Cashlink lands in the range it was CLAIMED
+  // in, and an unclaimed one is in no range at all.
+  const everIssued = issuances(transactions)
+  const inRange = (tx: WalletTransaction) => tx.at >= from && tx.at <= now
+  const issuedInRange = everIssued.filter(inRange)
+  const redeemedInRange = transactions.filter(
+    (tx) => inRange(tx) && isOwnRedemption(tx, pubkey),
   )
-  const matching = relevant.filter((tx) => tx.unit === unit)
 
-  const issued = matching.filter((tx) => tx.type === 'issued')
-  const redeemed = matching.filter((tx) => isOwnRedemption(tx, pubkey))
+  const issued = issuedInRange.filter((tx) => tx.unit === unit)
+  const redeemed = redeemedInRange.filter((tx) => tx.unit === unit)
 
   const sum = (rows: WalletTransaction[]) => rows.reduce((total, tx) => total + tx.amount, 0)
   const issuedValue = sum(issued)
@@ -117,7 +234,7 @@ export function merchantStats(
 
   // Status counts run over ALL issued coupons, not just the range: "how many of
   // mine are still out there" is not a question about a date window.
-  const allIssued = transactions.filter((tx) => tx.type === 'issued' && tx.unit === unit)
+  const allIssued = everIssued.filter((tx) => tx.unit === unit)
   const expired = allIssued.filter(
     (tx) => tx.expiresAt !== undefined && tx.expiresAt <= now,
   ).length
@@ -132,19 +249,23 @@ export function merchantStats(
   for (let day = dayOf(from); day <= dayOf(now); day = nextDay(day)) {
     buckets.set(day, { day, issued: 0, redeemed: 0 })
   }
-  for (const tx of matching) {
+  // A row can fall outside the zero-filled span by a rounding edge; skip it
+  // rather than growing the axis by one lopsided day.
+  for (const tx of issued) {
     const bucket = buckets.get(dayOf(tx.at))
-    // A row can fall outside the zero-filled span by a rounding edge; skip it
-    // rather than growing the axis by one lopsided day.
-    if (!bucket) continue
-    if (tx.type === 'issued') bucket.issued += 1
-    else bucket.redeemed += 1
+    if (bucket) bucket.issued += 1
+  }
+  for (const tx of redeemed) {
+    const bucket = buckets.get(dayOf(tx.at))
+    if (bucket) bucket.redeemed += 1
   }
 
   return {
     issuedCount: issued.length,
     issuedValue,
     totalIssuedValue: sum(allIssued),
+    cashlinksClaimedCount: issued.filter((tx) => tx.type === 'cashback').length,
+    cashlinks: cashlinkSummary(transactions, { unit, now }),
     redeemedCount: redeemed.length,
     redeemedValue,
     redemptionRate: issuedValue === 0 ? 0 : redeemedValue / issuedValue,
@@ -155,7 +276,8 @@ export function merchantStats(
     unit,
     decimals,
     activity: [...buckets.values()].sort((a, b) => a.day - b.day),
-    otherCurrencyCount: relevant.length - matching.length,
+    otherCurrencyCount:
+      issuedInRange.length + redeemedInRange.length - issued.length - redeemed.length,
   }
 }
 
@@ -170,26 +292,39 @@ export function merchantStats(
  * liability today — and one currency only, for `merchantStats`' reason: adding
  * XAF to EUR would be a confident lie.
  *
- * An approximation in one place, and knowingly: redemptions are matched to
- * issuance in aggregate rather than per coupon, because an incoming row carries
- * the id of the voucher the customer paid with, not of the one we sold them. A
- * coupon part-spent and then expired therefore subtracts from a total it is no
- * longer in, which is why the result has a floor. It errs low, which is the
- * right direction for a liability the merchant may have to honour.
+ * Matched PER VOUCHER: each live issuance owes its face value less the claims
+ * that carry its voucher id (same rule as `expiringSoon`), floored at zero.
+ * Matching in aggregate subtracted claims against vouchers that have since
+ * expired from the live total, so a stall with a long history read near zero
+ * while still owing real money (bart: €1.19 shown, a single live voucher still
+ * €1.45 out). Only issuances with no voucher id (restored or hand-edited rows)
+ * fall back to the aggregate, against the redemptions that match no issuance.
  */
 export function outstandingLiability(
   transactions: WalletTransaction[],
   { pubkey, unit, now }: { pubkey: string; unit: string; now: number },
 ): number {
-  const sum = (rows: WalletTransaction[]) => rows.reduce((total, tx) => total + tx.amount, 0)
+  const sum = (rows: WalletTransaction[]) =>
+    rows.reduce((total, tx) => total + (Number.isFinite(tx.amount) ? tx.amount : 0), 0)
   const mine = transactions.filter((tx) => tx.unit === unit)
+  // Claimed Cashlinks included, waiting ones not: see `issuedAt`.
+  const issuedRows = issuances(mine)
+  const live = issuedRows.filter((tx) => !(tx.expiresAt !== undefined && tx.expiresAt <= now))
+  const knownIds = new Set(issuedRows.map((tx) => tx.voucherId).filter(Boolean))
 
-  const live = sum(
+  const claimsOf = (id: string) =>
+    mine.filter((tx) => tx.direction === 'in' && tx.voucherId === id && issuedAt(tx) === undefined)
+  const tracked = live
+    .filter((tx) => tx.voucherId)
+    .reduce((total, tx) => total + Math.max(0, tx.amount - sum(claimsOf(tx.voucherId!))), 0)
+
+  const untracked = sum(live.filter((tx) => !tx.voucherId))
+  const unmatched = sum(
     mine.filter(
-      (tx) => tx.type === 'issued' && !(tx.expiresAt !== undefined && tx.expiresAt <= now),
+      (tx) => isOwnRedemption(tx, pubkey) && !(tx.voucherId && knownIds.has(tx.voucherId)),
     ),
   )
-  return Math.max(0, live - sum(mine.filter((tx) => isOwnRedemption(tx, pubkey))))
+  return tracked + Math.max(0, untracked - unmatched)
 }
 
 /**
@@ -201,19 +336,42 @@ export function outstandingLiability(
  *
  * Already-expired coupons are excluded. Nothing can be done about them, and
  * mixing them in would bury the ones that can still be spent.
+ *
+ * So are fully claimed ones: once every unit has come back there is nothing left
+ * for the expiry to take, and the date is irrelevant. Claims are matched to the
+ * issuance by voucher id, direction, unit and decimals, the same rule as the
+ * app's `issuedVoucher.isClaim`. A part-claimed voucher stays listed, because the
+ * remainder still lapses.
  */
 export function expiringSoon(
   transactions: WalletTransaction[],
   { now, withinDays = 7 }: { now: number; withinDays?: number },
 ): WalletTransaction[] {
   const deadline = now + withinDays * DAY_MS
+  const norm = (u: string | undefined) => u?.trim().toUpperCase() ?? ''
+  const claimedMinor = (issuance: WalletTransaction) =>
+    transactions
+      .filter(
+        (tx) =>
+          tx.direction === 'in' &&
+          tx.voucherId === issuance.voucherId &&
+          norm(tx.unit) !== '' &&
+          norm(tx.unit) === norm(issuance.unit) &&
+          tx.decimals === issuance.decimals,
+      )
+      .reduce((total, tx) => total + (Number.isFinite(tx.amount) ? tx.amount : 0), 0)
+  const fullyClaimed = (tx: WalletTransaction) =>
+    !!tx.voucherId && claimedMinor(tx) >= tx.amount
+  // Sell coupons only. A claimed Cashlink's voucher lives for the stall's validity period, which
+  // its row does not record (its `expiresAt` is the claim window), so there is no date to list it by.
   return transactions
     .filter(
       (tx) =>
         tx.type === 'issued' &&
         tx.expiresAt !== undefined &&
         tx.expiresAt > now &&
-        tx.expiresAt <= deadline,
+        tx.expiresAt <= deadline &&
+        !fullyClaimed(tx),
     )
     .sort((a, b) => (a.expiresAt ?? 0) - (b.expiresAt ?? 0))
 }

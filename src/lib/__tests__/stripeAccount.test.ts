@@ -212,7 +212,7 @@ describe('what a refusal actually says', () => {
 
   it('shows the service’s own message instead of a guess about the network', async () => {
     const result = await connect(502, { message: 'Stripe Connect is disabled' })
-    expect(result).toEqual({ kind: 'refused', reason: 'Stripe Connect is disabled' })
+    expect(result).toMatchObject({ kind: 'refused', reason: 'Stripe Connect is disabled', status: 502 })
   })
 
   /*
@@ -223,7 +223,7 @@ describe('what a refusal actually says', () => {
     const result = await connect(401, { message: 'NIP-98 authentication required' })
     expect(result).toEqual({
       kind: 'refused',
-      reason: 'Your session has expired. Sign in again to manage card payments.',
+      reason: 'Your session has expired. Sign in again to manage online payments.',
     })
   })
 

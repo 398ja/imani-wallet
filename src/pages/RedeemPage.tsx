@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, Check, Copy, Share2 } from 'lucide-react'
 import QRCode from 'qrcode'
 
-import { Button, Screen, BackLink, PageHeader, Alert, Panel, Input } from '../components/ui'
+import { Button, Screen, BackLink, PageHeader, Alert, Panel, Input, AmountEntry } from '../components/ui'
 import { RefusedCouponsNote } from '../components/ui/RefusedCouponsNote'
 import { currencyDecimals, formatFace, parseAmountToMinor, formatDate } from '../lib/format'
 import type { MerchantProfile } from '../lib/merchant'
@@ -198,17 +198,19 @@ function RequestForm({
 
   return (
     <div className="space-y-4">
-      <Input
+      <AmountEntry
         label={`Amount (${merchant.issuanceCurrency})`}
-        inputMode={decimals > 0 ? 'decimal' : 'numeric'}
-        placeholder={decimals > 0 ? '0.00' : '0'}
+        currency={merchant.issuanceCurrency}
+        decimals={decimals}
         value={amount}
-        onChange={(e) => setAmount(e.target.value)}
+        onChange={setAmount}
         autoFocus
       />
       <Input
         label="Note (optional)"
         placeholder="Flat white and a pastry"
+        // Spec 049 FR-002a: the customer's wallet signs this into the payment's receipt.
+        hint="Shown on the customer’s receipt."
         value={memo}
         onChange={(e) => setMemo(e.target.value)}
       />

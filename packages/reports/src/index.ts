@@ -20,5 +20,13 @@
  * millisecond.
  */
 export type { ReportTransaction } from './types.js'
-export type { MerchantStats } from './stats.js'
-export { merchantStats, outstandingLiability, expiringSoon } from './stats.js'
+export type { MerchantStats, CashlinkState, CashlinkSummary } from './stats.js'
+export {
+  merchantStats,
+  outstandingLiability,
+  expiringSoon,
+  issuedAt,
+  issuedRows,
+  cashlinkState,
+  cashlinkSummary,
+} from './stats.js'

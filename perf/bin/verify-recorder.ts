@@ -21,6 +21,7 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 
 import { chromium } from '@playwright/test'
+import { loginWithKey } from '../lib/login'
 
 import { serve } from '../lib/serve'
 import { capture, countRecords } from '../lib/snapshot'
@@ -64,11 +65,7 @@ async function main() {
     // Criterion: the wallet is entered through the real customer-facing path,
     // with no key planted in storage.
     await page.goto(`${site.url}/onboarding`, { waitUntil: 'domcontentloaded' })
-    await page.getByRole('button', { name: 'Log in' }).click()
-    await page.getByPlaceholder(/nsec/i).fill(nsec)
-    await page.getByPlaceholder('Choose a passphrase').fill(PASSPHRASE)
-    await page.getByPlaceholder('Confirm passphrase').fill(PASSPHRASE)
-    await page.getByRole('button', { name: 'Add key and unlock' }).click()
+    await loginWithKey(page, nsec, PASSPHRASE)
 
     // Waits for the wallet to be USABLE, not for the button's text to change.
     // 'Unlocking…' replaces 'Add key and unlock' in place, so waiting for the

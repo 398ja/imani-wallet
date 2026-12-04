@@ -112,7 +112,7 @@ regexes = [
   '''receipts-dev-consume-secret-do-not-use-in-prod''',
   # Domain-separator constants. These are versioned TAGS mixed into a KDF so two schemes cannot
   # collide; they are public by design and printed in the spec.
-  '''imani-(ledger-key|redeem|blind)-v[0-9]+''',
+  '''imani-(ledger-key|redeem|blind|fleet-key|voucher-key|voucher-ledger)-v[0-9]+''',
   # Deleted Kotlin modules (imani-android, imani-voucher, imani-identity) removed in 2025-11.
   # The matches are a javadoc example token and bech32 round-trip test vectors, both published
   # in the NUT-00 and NIP-19 specs they cite. Nothing here was ever spendable.

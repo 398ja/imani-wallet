@@ -284,10 +284,10 @@ function backFields(row: VoucherRow, voucherId: string): PassField[] {
  * barcode, and it is the merchant-side identifier. It falls back to `token_id`
  * only so a row that reached us without one still renders.
  *
- * ponytail: `voucher_id` is a merchant TEMPLATE id, shared between coupons
- * issued in one batch, so two coupons from the same issuance can carry the same
- * barcode. That is upstream's model, not something to paper over here — but it
- * is why the wallet still addresses coupons by `token_id` everywhere else.
+ * `voucher_id` is the issuance id (CONTEXT.md, "Voucher id"). Every row split
+ * from one voucher (the change of a partial spend) keeps it and so shows the same
+ * barcode, which is right: the merchant redeems the voucher, not the row. It is
+ * also why the wallet addresses stored rows by `token_id` everywhere else.
  */
 function voucherIdOf(row: VoucherRow): string {
   return present(row.voucher_id) ? row.voucher_id : row.token_id

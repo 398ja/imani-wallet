@@ -65,6 +65,21 @@ describe('formatFace', () => {
   })
 })
 
+describe('formatFace symbols', () => {
+  // The symbol wherever there is one, the code only when there is none.
+  it('prints ₦, $, € and £ rather than their codes', () => {
+    expect(formatFace(250000, { unit: 'NGN', decimals: 2 })).toContain('₦')
+    expect(formatFace(250000, { unit: 'NGN', decimals: 2 })).not.toContain('NGN')
+    expect(formatFace(500, { unit: 'USD', decimals: 2 })).toMatch(/^\$/)
+    expect(formatFace(500, { unit: 'EUR', decimals: 2 })).toContain('€')
+    expect(formatFace(500, { unit: 'GBP', decimals: 2 })).toContain('£')
+  })
+
+  it('falls back to the code for a currency with no symbol', () => {
+    expect(formatFace(500, { unit: 'KES', decimals: 2 })).toContain('KES')
+  })
+})
+
 describe('formatSats', () => {
   it('groups thousands and never adds a currency symbol', () => {
     // Sats are a count, not a currency — the vanilla formatSats groups and
