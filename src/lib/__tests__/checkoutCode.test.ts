@@ -11,7 +11,7 @@ interface Vectors {
   reject: Array<{ input: string; reason: 'not_a_code' | 'check' }>
 }
 
-const vectors = JSON.parse(readFileSync(resolve(__dirname, '../../../docs/checkout-codes/vectors.json'), 'utf8')) as Vectors
+const vectors = JSON.parse(readFileSync(resolve(__dirname, 'fixtures/checkoutCodeVectors.json'), 'utf8')) as Vectors
 
 describe('checkout code (#402 contract §1)', () => {
   it('uses the shared alphabet', () => {
