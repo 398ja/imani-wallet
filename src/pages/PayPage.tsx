@@ -37,6 +37,7 @@ import {
   BackLink,
   Panel,
 } from '../components/ui'
+import { SwipeToConfirm } from '../components/ui/SwipeToConfirm'
 import { userMessage } from '../lib/userMessage'
 import { useStallStatus } from '../hooks/useStallStatus'
 import { closedMessage, mayTradeWith } from '../lib/merchantStatus'
@@ -298,13 +299,16 @@ export function PayPage({ pubkey }: { pubkey: string }) {
         <SwapBackOffer tokenId={status.swapBackTokenId} pubkey={pubkey} />
       )}
 
-      <Button
-        size="lg"
-        className="mt-4 w-full"
-        disabled={
-          !payable || status.step === 'paying' || status.step === 'unconfirmed' || status.step === 'alreadyPaid'
+      <SwipeToConfirm
+        className="mt-4"
+        label="Pay"
+        busy={status.step === 'paying'}
+        busyLabel="Paying…"
+        prompt={
+          status.step === 'unconfirmed' ? 'Still going through' : status.step === 'alreadyPaid' ? 'Already paid' : undefined
         }
-        onClick={async () => {
+        disabled={!payable || status.step === 'unconfirmed' || status.step === 'alreadyPaid'}
+        onConfirm={async () => {
           setStatus({ step: 'paying' })
           setProgress(null)
           try {
@@ -341,15 +345,7 @@ export function PayPage({ pubkey }: { pubkey: string }) {
             })
           }
         }}
-      >
-        {status.step === 'paying'
-          ? 'Paying…'
-          : status.step === 'unconfirmed'
-            ? 'Still going through'
-            : status.step === 'alreadyPaid'
-              ? 'Already paid'
-              : 'Pay'}
-      </Button>
+      />
       {/* #552: a payment the gateway is retrying can take minutes; the screen said nothing. */}
       {status.step === 'paying' && <SendingNotice progress={progress} />}
     </Screen>

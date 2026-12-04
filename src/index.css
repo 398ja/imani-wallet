@@ -353,6 +353,18 @@
   transform: none;
 }
 
+/*
+ * A critically damped spring (damping 1, response about 0.4s) as a CSS `linear()` curve, for
+ * the pass pile's lift and settle. Unlayered, so it outranks `.pressable`'s 100ms press timing
+ * on the same element. Motion off: no travel, the change simply lands.
+ */
+.spring {
+  transition-timing-function: linear(0, 0.06 2%, 0.22 6%, 0.45 12%, 0.68 20%, 0.84 29%, 0.93 38%, 0.975 48%, 0.992 60%, 1);
+  transition-duration: 420ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spring { transition-duration: 0ms; }
+}
 @keyframes swap-in {
   from {
     opacity: 0;

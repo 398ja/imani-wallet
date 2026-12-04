@@ -10,7 +10,9 @@ import {
   Alert,
   Panel,
   Input,
+  AmountEntry,
 } from '../components/ui'
+import { SwipeToConfirm } from '../components/ui/SwipeToConfirm'
 import { ScanRecipient } from '../components/ScanRecipient'
 import type { Actor } from '../lib/actor'
 import type { TerminalSession } from '../lib/terminalSession'
@@ -389,14 +391,12 @@ function IssueForm({
       </Panel>
 
       <div className="mt-4 space-y-4">
-        <Input
+        <AmountEntry
           label={`Amount (${merchant.issuanceCurrency})`}
-          // `decimal` gives a keypad with a separator; a zero-decimal currency
-          // has nothing to type after the point, so it gets the plain numeric one.
-          inputMode={decimals > 0 ? 'decimal' : 'numeric'}
-          placeholder={decimals > 0 ? '0.00' : '0'}
+          currency={merchant.issuanceCurrency}
+          decimals={decimals}
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={setAmount}
           disabled={busy}
           autoFocus
         />
@@ -419,14 +419,13 @@ function IssueForm({
           disabled={busy}
         />
 
-        <Button
-          size="lg"
-          className="w-full"
-          disabled={busy || minor === null || validity === null}
-          onClick={submit}
-        >
-          {stage ? STAGE_LABEL[stage] : 'Send voucher'}
-        </Button>
+        <SwipeToConfirm
+          label="Send voucher"
+          busy={busy}
+          busyLabel={stage ? STAGE_LABEL[stage] : 'Sending…'}
+          disabled={minor === null || validity === null}
+          onConfirm={submit}
+        />
 
         {busy && (
           <p className="text-center text-xs text-mono-400" role="status" aria-live="polite">

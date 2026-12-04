@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { CalendarClock } from 'lucide-react'
 
-import { Button } from './ui'
+import { AmountEntry, Button } from './ui'
 import {
   ADVERB,
   CONSENT_LINE,
@@ -121,17 +121,17 @@ export function MonthlyPaymentForm({
         </fieldset>
       )}
 
-      <label className="mb-2 block text-sm font-medium" htmlFor={amountId}>
-        Amount {eachPeriod(current)}
-      </label>
-      <input
+      {/* The period is part of the amount's meaning, so this one label stays visible. */}
+      <AmountEntry
         id={amountId}
-        inputMode="decimal"
-        autoComplete="off"
-        className="mb-2 w-full rounded-xl border border-mono-200 bg-transparent px-4 py-3 text-lg tabular-nums outline-none transition-colors duration-100 ease-out placeholder:text-mono-400 focus:border-mono-400 dark:border-mono-800 dark:focus:border-mono-600"
+        label={`Amount ${eachPeriod(current)}`}
+        showLabel
+        currency={currency}
+        decimals={2}
         value={amount}
-        onChange={(e) => setAmount(e.target.value)}
+        onChange={setAmount}
         placeholder="40.00"
+        className="mb-2"
         aria-describedby={malformed ? hintId : undefined}
         aria-invalid={malformed || belowMinimum || undefined}
       />

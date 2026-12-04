@@ -472,6 +472,7 @@ export function formatMoney(amountMinor: number, currency: string): string {
     return new Intl.NumberFormat('en-GB', {
       style: 'currency',
       currency: code,
+      currencyDisplay: 'narrowSymbol',
       minimumFractionDigits: whole ? 0 : 2,
       maximumFractionDigits: 2,
     }).format(amountMinor / 100)

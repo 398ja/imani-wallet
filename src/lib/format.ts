@@ -42,6 +42,9 @@ export function formatFace(
     return numberFormat({
       style: 'currency',
       currency: unit,
+      // The symbol wherever the currency has one (₦, $, €), the code only when it has none.
+      // Plain `symbol` prints "NGN" in most locales, and "US$" for dollars outside the US.
+      currencyDisplay: 'narrowSymbol',
       minimumFractionDigits: decimals,
     }).format(value)
   } catch {

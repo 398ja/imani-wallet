@@ -106,7 +106,7 @@ describe('the imani mark', () => {
   it('is a white mark with a black border on its own edges, no circle, no wordmark', () => {
     const { getByRole } = draw(coupon())
     const mark = getByRole('img', { name: 'imani' })
-    expect(mark.className).toMatch(/absolute right-5 top-5/)
+    expect(mark.className).toMatch(/absolute bottom-5 right-5/)
     expect(mark.className).toMatch(/text-white/)
     expect(mark.className).not.toMatch(/rounded-full|ring-|bg-/)
     const path = mark.querySelector('svg path') as SVGPathElement
