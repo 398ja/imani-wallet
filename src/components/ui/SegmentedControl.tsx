@@ -98,3 +98,26 @@ export function Tag({ children }: { children: React.ReactNode }) {
     </span>
   )
 }
+
+/** A row's tags, on their own line under its title. Renders nothing when there are none. */
+export function TagList({ children }: { children: React.ReactNode }) {
+  const items = (Array.isArray(children) ? children : [children]).filter(Boolean)
+  if (items.length === 0) return null
+  return <span className="mt-1 flex gap-1">{items}</span>
+}
+
+/**
+ * The filter area between a list's heading and the list: the segmented controls grouped tight,
+ * then any further control (a switch) a step apart, so proximity says which belong together.
+ */
+export function FilterArea({ controls, children }: { controls: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="mb-4 space-y-3">
+      <div className="space-y-2">{controls}</div>
+      {children}
+    </div>
+  )
+}
+
+/** The one empty-state line for a filtered list that has rows, just none matching. */
+export const NO_MATCH = 'Nothing matches these filters.'
