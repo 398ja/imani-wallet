@@ -14,6 +14,9 @@ import {
   Pagination,
   usePagination,
   PAGE_SIZE,
+  SegmentedControl,
+  FilterArea,
+  NO_MATCH,
 } from '../components/ui'
 import { listVouchers, transactionsWith, onWalletChanged } from '../lib/wallet'
 import { couponsFor, fullyRedeemedRows, issuerKey, redeemedFor } from '../lib/merchants'
@@ -32,6 +35,12 @@ import { SwapBackOffer } from '../components/SwapBackOffer'
 import { useExpiryClock } from '../hooks/useExpiryReminders'
 import type { WalletTransaction } from '../lib/transactions'
 import { entryKey, groupHistory } from '../lib/historyGroups'
+import {
+  DEFAULT_TRANSACTION_FILTERS,
+  entryCounts,
+  filterEntries,
+  type DirectionFilter,
+} from '../lib/transactionFilters'
 
 /** Whose wallet this is: the swap back's intent record is scoped by it. */
 function holderPubkey(): string {
@@ -377,20 +386,53 @@ export function TransactionsPage() {
   // One line per PAYMENT: a bundle's rows fold under one entry (#106), so the
   // count and the pages are of what the reader sees, not of stored rows.
   const entries = useMemo(() => groupHistory(transactions), [transactions])
-  const { visible, page, pageCount, setPage } = usePagination(entries)
+  // Direction only, as on the merchant's list (#725). No Paid by: a customer's rows never record
+  // the rail, and no Type: the row's own label already names it. Not remembered, opens on All.
+  const [direction, setDirection] = useState<DirectionFilter>('all')
+  const filters = useMemo(() => ({ ...DEFAULT_TRANSACTION_FILTERS, direction }), [direction])
+  const shown = useMemo(() => filterEntries(entries, filters), [entries, filters])
+  const counts = useMemo(() => entryCounts(entries, filters), [entries, filters])
+  const { visible, page, pageCount, setPage } = usePagination(shown)
 
   return (
     <ListFrame
       pubkey={pubkey}
       title="Transactions"
-      subtitle={entries.length === 1 ? '1 entry' : `${entries.length} entries`}
+      // Follows the filter: the heading counts what the list shows.
+      subtitle={shown.length === 1 ? '1 entry' : `${shown.length} entries`}
+      toolbar={
+        entries.length > 0 && (
+          <FilterArea
+            controls={
+              <SegmentedControl
+                label="Direction"
+                value={direction}
+                onChange={(next) => {
+                  setDirection(next)
+                  setPage(1)
+                }}
+                options={[
+                  { value: 'all', label: 'All', count: counts.direction.all },
+                  { value: 'in', label: 'Money in', count: counts.direction.in },
+                  { value: 'out', label: 'Money out', count: counts.direction.out },
+                ]}
+              />
+            }
+          />
+        )
+      }
       footer={<Pagination page={page} pageCount={pageCount} onPage={setPage} />}
     >
       {transactions.length === 0 ? (
         <EmptyRow>Nothing yet.</EmptyRow>
+      ) : shown.length === 0 ? (
+        <EmptyRow>{NO_MATCH}</EmptyRow>
       ) : (
+        // Keyed by the filter too, so a switch cross-fades the new set in (still under reduced motion).
         visible.map((entry) => (
-          <HistoryListItem key={entryKey(entry)} entry={entry} />
+          <div key={`${direction}:${entryKey(entry)}`} className="swap-in">
+            <HistoryListItem entry={entry} />
+          </div>
         ))
       )}
     </ListFrame>
