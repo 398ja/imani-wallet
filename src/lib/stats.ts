@@ -13,6 +13,7 @@ export {
   outstandingLiability,
   expiringSoon,
   issuedAt,
+  issuedRows,
   cashlinkState,
   cashlinkSummary,
 } from '@imani/reports'

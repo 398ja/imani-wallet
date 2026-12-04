@@ -49,7 +49,7 @@ import {
   issuedVouchers,
   type VoucherRecord,
 } from '../lib/issuedVoucher'
-import { cashbackClaimLabel, refreshCashbackClaims } from '../lib/cashbackVouchers'
+import { cashbackClaimLabel, checkCashlinks, refreshCashbackClaims } from '../lib/cashbackVouchers'
 import { ClaimedPie } from '../components/ui/ClaimedPie'
 import { claimedMap, claimedPercent, pieExpiry } from '../lib/claimedPie'
 import {
@@ -275,8 +275,10 @@ export function IssuedCouponsPage({ stallPubkey }: { stallPubkey?: string } = {}
   useEffect(() => {
     if (state === null || refreshed.current) return
     refreshed.current = true
-    void refreshCashbackClaims(state.transactions)
-  }, [state])
+    // No stall key (a page opened outside a stall): refresh, with nobody to file the time under.
+    if (stallPubkey) void checkCashlinks(stallPubkey, state.transactions)
+    else void refreshCashbackClaims(state.transactions)
+  }, [state, stallPubkey])
 
   // How many are being left out, so the switch says what turning it on buys.
   // Computed rather than inferred from the two list lengths, which would be

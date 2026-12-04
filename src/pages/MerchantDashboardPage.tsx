@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Clock } from 'lucide-react'
 
@@ -13,7 +13,7 @@ import {
 } from '../components/ui'
 import { SubscriptionNotice } from '../components/SubscriptionNotice'
 import { listTransactions, onWalletChanged } from '../lib/wallet'
-import { refreshCashbackClaims } from '../lib/cashbackVouchers'
+import { checkCashlinks } from '../lib/cashbackVouchers'
 import { toTransaction, type WalletTransaction } from '../lib/transactions'
 import {
   expiringSoon,
@@ -71,20 +71,21 @@ export function MerchantDashboardPage({
    * would leave both saying "3" forever.
    */
   const [expiring, setExpiring] = useState<WalletTransaction[]>([])
+  const cashlinksChecked = useRef(false)
 
   useEffect(() => {
-    // A Cashlink moves from "waiting" into the issued figures when a customer
-    // claims it, and this device only learns that by asking the gateway. Asked
-    // once per opening: each status written back fires the change event that
-    // reloads the figures below, which must not ask again.
-    let refreshed = false
     const load = async () => {
       // Only the transactions now. `listVouchers` used to be fetched alongside
       // for the "Taken in" total, which has gone — see the balance panel.
       const rows = (await listTransactions()).map(toTransaction)
-      if (!refreshed) {
-        refreshed = true
-        void refreshCashbackClaims(rows)
+      // A Cashlink moves from "waiting" into the issued figures when a customer
+      // claims it, and this device only learns that by asking the gateway. Asked
+      // once per opening, held in a ref: each status written back fires the change
+      // event that reloads the figures, and picking another range reruns this
+      // effect, and neither must ask again.
+      if (!cashlinksChecked.current) {
+        cashlinksChecked.current = true
+        void checkCashlinks(pubkey, rows)
       }
       const now = Date.now()
       setOwed(outstandingLiability(rows, { pubkey, unit: merchant.issuanceCurrency, now }))

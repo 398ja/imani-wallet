@@ -76,6 +76,18 @@ describe('a merchant with outstanding vouchers is refused', () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it('dates the refusal by a claimed Cashlink\u2019s voucher too, not just Sell coupons', () => {
+    const sellExpiry = Date.now() + 5 * DAY
+    const created = Date.now() - DAY
+    state.rows = [
+      issued(1000, sellExpiry),
+      { type: 'cashback', unit: 'EUR', amount: 300, direction: 'out', at: created, decimals: 2, id: 'cashback:c1', cashbackStatus: 'Claimed', voucherValidityDays: 30, expiresAt: Date.now() - 1 },
+    ]
+    const block = liabilityBlock(state.rows as never, merchant(), STALL, Date.now())
+    expect(block?.amount).toBe(1300)
+    expect(block?.lastExpiry).toBe(created + 30 * DAY)
+  })
+
   it('a merchant with nothing outstanding reaches the confirmation', async () => {
     state.rows = [issued(500, Date.now() - DAY)]
     page({ merchant: merchant() })

@@ -56,7 +56,8 @@ vi.mock('../../lib/wallet', async (importOriginal) => ({
 
 // The status refresh asks the gateway. Each test's rows carry the status they mean.
 vi.mock('../../lib/cashbackVouchers', () => ({
-  refreshCashbackClaims: async () => {},
+  refreshCashbackClaims: async () => ({ asked: 0, answered: 0 }),
+  checkCashlinks: async () => ({ complete: true, lastCheckedAt: undefined }),
 }))
 
 vi.mock('../../components/SubscriptionNotice', () => ({

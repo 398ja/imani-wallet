@@ -51,4 +51,9 @@ export interface ReportTransaction {
   cashbackStatus?: string
   /** On a claimed Cashlink row: when the customer claimed it, epoch milliseconds. */
   claimedAt?: number
+  /**
+   * On a Cashlink row: the stall's voucher validity, in days, when the link was created. The
+   * voucher behind the link expires that long after creation; 0 is never. See `issuedRows`.
+   */
+  voucherValidityDays?: number
 }

@@ -53,3 +53,41 @@ describe('the Cashlink breakdown on the ledger', () => {
     expect(screen.queryByText('Total')).toBeNull()
   })
 })
+
+describe('when the waiting links were last checked', () => {
+  const waiting = [
+    row({ id: 'sell' }),
+    row({ id: 'c1', type: 'cashback', amount: 400, expiresAt: NOW + 86_400_000 }),
+  ]
+  const show = (check: Parameters<typeof IssuanceReconciliation>[0]['cashlinkCheck'], transactions = waiting) =>
+    render(<IssuanceReconciliation stallPubkey={STALL} now={NOW} transactions={transactions} cashlinkCheck={check} />)
+  const note = () => screen.queryByTestId('cashlink-checked')?.textContent
+
+  it('says how long ago the last complete check was', () => {
+    show({ state: 'done', lastCheckedAt: NOW - 5 * 60_000 })
+    expect(note()).toBe('Cashlink claims checked 5m ago.')
+  })
+
+  it('says a check is running, and when the last one was', () => {
+    show({ state: 'checking', lastCheckedAt: NOW - 2 * 3_600_000 })
+    expect(note()).toBe('Checking Cashlink claims… Last checked 2h ago.')
+  })
+
+  it('says a failed check failed, keeping the last good time', () => {
+    show({ state: 'failed', lastCheckedAt: NOW - 3 * 86_400_000 })
+    expect(note()).toBe('Could not check Cashlink claims just now. Last checked 3d ago.')
+  })
+
+  it('warns when it has never managed to check', () => {
+    show({ state: 'failed', lastCheckedAt: undefined })
+    expect(note()).toMatch(/recent claim may still show as waiting/)
+  })
+
+  it('says nothing about checking when no link is waiting', () => {
+    show({ state: 'done', lastCheckedAt: NOW }, [
+      row({ id: 'sell' }),
+      row({ id: 'c1', type: 'cashback', amount: 400, cashbackStatus: 'Claimed' }),
+    ])
+    expect(note()).toBeUndefined()
+  })
+})

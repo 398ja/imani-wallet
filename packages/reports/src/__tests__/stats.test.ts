@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest'
 
-import { merchantStats, expiringSoon, outstandingLiability, cashlinkState, issuedAt } from '../stats.js'
+import {
+  merchantStats,
+  expiringSoon,
+  outstandingLiability,
+  cashlinkState,
+  issuedAt,
+  issuedRows,
+} from '../stats.js'
 import type { ReportTransaction as WalletTransaction } from '../types.js'
 
 const ME = 'a'.repeat(64)
@@ -355,5 +362,38 @@ describe('Cashlinks', () => {
     expect(
       expiringSoon([link({ id: '1', cashbackStatus: 'Claimed', expiresAt: NOW + DAY })], { now: NOW }),
     ).toEqual([])
+  })
+})
+
+describe('a claimed Cashlink\u2019s voucher expiry', () => {
+  const link = (over: Partial<WalletTransaction> & { id: string }) =>
+    tx({ type: 'cashback', direction: 'out', voucherId: `v-${over.id}`, cashbackStatus: 'Claimed', ...over })
+
+  it('runs for the stall\u2019s validity from when the link was created', () => {
+    const [row] = issuedRows([
+      link({ id: '1', at: NOW - 10 * DAY, claimedAt: NOW - DAY, expiresAt: NOW - 3 * DAY, voucherValidityDays: 30 }),
+    ])
+    expect(row.expiresAt).toBe(NOW + 20 * DAY)
+    expect(row.at).toBe(NOW - DAY)
+  })
+
+  it('stops being owed once that voucher has expired', () => {
+    const owed = outstandingLiability(
+      [link({ id: '1', at: NOW - 40 * DAY, voucherValidityDays: 30 })],
+      { pubkey: ME, unit: 'EUR', now: NOW },
+    )
+    expect(owed).toBe(0)
+  })
+
+  it('never expires when the stall\u2019s validity is 0, or was not recorded', () => {
+    const rows = issuedRows([
+      link({ id: '1', voucherValidityDays: 0, expiresAt: NOW - DAY }),
+      link({ id: '2', expiresAt: NOW - DAY }),
+    ])
+    expect(rows.map((r) => r.expiresAt)).toEqual([undefined, undefined])
+  })
+
+  it('dates a claim with an unreadable time at creation, not at 1970', () => {
+    expect(issuedAt(link({ id: '1', at: NOW - DAY, claimedAt: 0 }))).toBe(NOW - DAY)
   })
 })

@@ -7,8 +7,8 @@ import { ledgerPubkey, reconcileAttestations } from '../lib/attestation'
 import { findDuplicates, readAttestations, summarise, type LedgerSummary } from '../lib/audit'
 import { allEvents } from '../lib/relay'
 import { listTransactions, onWalletChanged, recordAttestationReceipt } from '../lib/wallet'
-import { refreshCashbackClaims } from '../lib/cashbackVouchers'
-import { IssuanceReconciliation } from '../components/IssuanceReconciliation'
+import { checkCashlinks, lastCashlinkCheck } from '../lib/cashbackVouchers'
+import { IssuanceReconciliation, type CashlinkCheck } from '../components/IssuanceReconciliation'
 import { toTransaction, type WalletTransaction } from '../lib/transactions'
 
 /**
@@ -59,6 +59,11 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
   const [issuanceRows, setIssuanceRows] = useState<WalletTransaction[]>([])
   /** When `issuanceRows` was read, for whether a Cashlink's claim window has closed. */
   const [loadedAt, setLoadedAt] = useState(0)
+  /** The Cashlink status check this opening runs, and when the last complete one was. */
+  const [cashlinkCheck, setCashlinkCheck] = useState<CashlinkCheck>(() => ({
+    state: 'checking',
+    lastCheckedAt: lastCashlinkCheck(stallPubkey),
+  }))
   const [pubkey, setPubkey] = useState('')
   const [failed, setFailed] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -125,6 +130,8 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
     // below writes its results back as wallet changes: that is how a claim
     // moves from "waiting" to "Issued" while the screen is open.
     let refreshed = false
+    // Another stall's check says nothing about this one's links.
+    setCashlinkCheck({ state: 'checking', lastCheckedAt: lastCashlinkCheck(stallPubkey) })
     const load = () =>
       listTransactions()
         .then((rows) => {
@@ -135,7 +142,12 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
           // that brings us here again.
           if (!refreshed) {
             refreshed = true
-            void refreshCashbackClaims(loaded)
+            void checkCashlinks(stallPubkey, loaded)
+              .then(({ complete, lastCheckedAt }) => {
+                setCashlinkCheck({ state: complete ? 'done' : 'failed', lastCheckedAt })
+                setLoadedAt(Date.now())
+              })
+              .catch(() => setCashlinkCheck((prev) => ({ ...prev, state: 'failed' })))
           }
         })
         .catch((error) => {
@@ -143,7 +155,7 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
         })
     void load()
     return onWalletChanged(() => void load())
-  }, [])
+  }, [stallPubkey])
 
   useEffect(() => {
     try {
@@ -338,7 +350,12 @@ export function LedgerPage({ stallPubkey }: { stallPubkey: string }) {
         </div>
       </Panel>
 
-      <IssuanceReconciliation transactions={issuanceRows} stallPubkey={stallPubkey} now={loadedAt} />
+      <IssuanceReconciliation
+        transactions={issuanceRows}
+        stallPubkey={stallPubkey}
+        now={loadedAt}
+        cashlinkCheck={cashlinkCheck}
+      />
 
       <Panel className="mt-4 p-5">
         <p className="font-medium text-mono-900 dark:text-mono-50">Check for gaps</p>

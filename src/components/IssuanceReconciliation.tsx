@@ -2,9 +2,19 @@ import { ShieldCheck, ShieldAlert } from 'lucide-react'
 
 import { Panel } from './ui'
 import { formatFace } from '../lib/format'
+import { relativeTime } from '../lib/relativeTime'
 import { summariseReconciliation, type ReconciliationLine } from '../lib/reconcileIssuance'
 import { describeUnderstatedLine } from '../lib/issuedVoucherWording'
 import type { WalletTransaction } from '../lib/transactions'
+
+/**
+ * Where this opening's Cashlink status check stands, and when the last complete one finished.
+ * `failed` is a check that did not hear back about every open link: offline, or the portal down.
+ */
+export type CashlinkCheck = {
+  state: 'checking' | 'done' | 'failed'
+  lastCheckedAt: number | undefined
+}
 
 /**
  * What a merchant's own issuance history says when it is re-checked.
@@ -33,11 +43,14 @@ export function IssuanceReconciliation({
   transactions,
   stallPubkey,
   now,
+  cashlinkCheck,
 }: {
   transactions: readonly WalletTransaction[]
   stallPubkey: string
   /** When the rows were read: decides whether a Cashlink's claim window has closed. */
   now: number
+  /** How fresh the Cashlink claims are. Absent: say nothing about it. */
+  cashlinkCheck?: CashlinkCheck
 }) {
   const lines = summariseReconciliation(transactions, stallPubkey, now)
 
@@ -110,7 +123,7 @@ export function IssuanceReconciliation({
                 </p>
               )}
 
-              <CashlinkBreakdown line={line} />
+              <CashlinkBreakdown line={line} check={cashlinkCheck} now={now} />
             </div>
           </div>
         </div>
@@ -142,7 +155,15 @@ function describeAuthorisedCount(counts: ReconciliationLine['counts']): string {
  * Only shown when the stall has made Cashlinks. Without them "Issued" is the whole of it, and a
  * breakdown of one line is noise.
  */
-function CashlinkBreakdown({ line }: { line: ReconciliationLine }) {
+function CashlinkBreakdown({
+  line,
+  check,
+  now,
+}: {
+  line: ReconciliationLine
+  check: CashlinkCheck | undefined
+  now: number
+}) {
   const { sellMinor, cashlinks, issuedMinor, totalMinor } = line.breakdown
   const made =
     cashlinks.claimed.count + cashlinks.waiting.count + cashlinks.burnt.count + cashlinks.attention.count
@@ -210,9 +231,35 @@ function CashlinkBreakdown({ line }: { line: ReconciliationLine }) {
         <span>Total</span>
         <span>{money(totalMinor)}</span>
       </div>
-      <p className="px-3 py-2 text-xs text-mono-500">
-        Cashlink claims as this device last heard them. A claim since then shows once it checks.
-      </p>
+      {/* Only while something is waiting: a claimed, expired or withdrawn link
+          has settled, and no check can change it. */}
+      {cashlinks.waiting.count > 0 && check && (
+        <p className="px-3 py-2 text-xs text-mono-500" data-testid="cashlink-checked">
+          {describeCheck(check, now)}
+        </p>
+      )}
     </div>
   )
+}
+
+/**
+ * When the waiting links were last confirmed still waiting, in words.
+ *
+ * The time shown is the last COMPLETE check, so a failed one never makes the figures look fresher
+ * than they are; it is said alongside instead.
+ */
+function describeCheck(check: CashlinkCheck, now: number): string {
+  const last =
+    check.lastCheckedAt === undefined
+      ? undefined
+      : relativeTime(check.lastCheckedAt, Math.max(now, check.lastCheckedAt)).toLowerCase()
+  if (check.state === 'checking') {
+    return last ? `Checking Cashlink claims… Last checked ${last}.` : 'Checking Cashlink claims…'
+  }
+  if (check.state === 'failed') {
+    return last
+      ? `Could not check Cashlink claims just now. Last checked ${last}.`
+      : 'Could not check Cashlink claims, so a recent claim may still show as waiting.'
+  }
+  return `Cashlink claims checked ${last ?? 'just now'}.`
 }

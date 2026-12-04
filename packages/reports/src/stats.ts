@@ -165,28 +165,42 @@ export function cashlinkSummary(
  */
 export function issuedAt(tx: WalletTransaction): number | undefined {
   if (tx.type === 'issued') return tx.at
-  if (tx.type === 'cashback' && tx.cashbackStatus === 'Claimed') return tx.claimedAt ?? tx.at
+  if (tx.type === 'cashback' && tx.cashbackStatus === 'Claimed') {
+    // 0 is what an unparseable time normalises to: dating a claim to 1970 would drop it from
+    // every range while it stayed in the all-time total.
+    return tx.claimedAt !== undefined && tx.claimedAt > 0 ? tx.claimedAt : tx.at
+  }
   return undefined
 }
 
 /**
- * The rows that count as issued, each re-dated to the moment it was issued (`issuedAt`).
+ * The rows that count as issued, each re-dated to the moment it was issued (`issuedAt`), and
+ * carrying the expiry of the VOUCHER a customer holds.
  *
- * A claimed Cashlink also loses its `expiresAt`. On that row it is the claim window, which has
- * nothing to say about the voucher the customer now holds: that lives for the stall's own validity
- * period, which the row does not record (gateway-portal #58). Keeping it would mark a voucher
- * still in a customer's hands as expired, and drop it from what is owed, the day the window closes.
+ * For a Sell coupon that is its `expiresAt`. A claimed Cashlink's `expiresAt` is the claim window
+ * instead, which says nothing about the voucher behind it: that was minted when the link was
+ * created and lives for the stall's `voucherValidityDays` from then (gateway-portal #58), 0 being
+ * "never". Keeping the window would mark a voucher still in a customer's hands as expired, and
+ * drop it from what is owed, the day the window closes. A link recorded before the validity was
+ * kept on the row has no date this device can know, and is treated as not expiring: overstating
+ * what is owed is the safe side.
  */
-function issuances(transactions: readonly WalletTransaction[]): WalletTransaction[] {
+export function issuedRows(transactions: readonly WalletTransaction[]): WalletTransaction[] {
   return transactions.flatMap((tx) => {
     const at = issuedAt(tx)
     if (at === undefined) return []
     if (tx.type === 'issued') return [tx]
     const claimed = { ...tx, at }
     delete claimed.expiresAt
+    const days = tx.voucherValidityDays
+    if (days !== undefined && Number.isFinite(days) && days > 0) {
+      claimed.expiresAt = tx.at + days * DAY_MS
+    }
     return [claimed]
   })
 }
+
+const issuances = issuedRows
 
 export function merchantStats(
   transactions: WalletTransaction[],

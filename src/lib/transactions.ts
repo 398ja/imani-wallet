@@ -186,6 +186,11 @@ export interface WalletTransaction {
   /** When the customer redeemed it, epoch milliseconds. */
   claimedAt?: number
   /**
+   * On a Cashlink: the stall's voucher validity in days when it was created, so a claimed link's
+   * voucher has a real expiry (`issuedRows`). 0 is never. Absent on links made before it was kept.
+   */
+  voucherValidityDays?: number
+  /**
    * sha256(transferred token)[:32]: the gateway's `sent_voucher_id` on a
    * `sent` row, and the received token's fingerprint on a `received` one. The
    * id a customer-to-customer transfer signature (#91) is keyed on.
@@ -339,6 +344,7 @@ export function toTransaction(row: TransactionRow): WalletTransaction {
     // reports an ISO instant, this row stores milliseconds, and a relay
     // round-trip could turn either into seconds.
     claimedAt: r.claimedAt === undefined || r.claimedAt === null ? undefined : toEpochMs(r.claimedAt),
+    voucherValidityDays: finiteNumber(r.voucherValidityDays),
     // Either spelling, as for the issuance evidence above.
     transferId: str(r.transferId) ?? str(r.transfer_id),
     transferSignature: str(r.transferSignature) ?? str(r.transfer_signature),
@@ -822,6 +828,8 @@ export function buildCashbackTransaction(input: {
   memo?: string
   /** Epoch SECONDS, as the gateway reports it. */
   expiresAt?: number
+  /** The stall's voucher validity sent with the request, in days; 0 is never. */
+  voucherValidityDays?: number
   at: number
   /**
    * The warrant this stall signed for the sale, verbatim.
@@ -852,6 +860,7 @@ export function buildCashbackTransaction(input: {
     ...(input.voucherId ? { voucherId: input.voucherId } : {}),
     memo: input.memo || 'Cashlink issued',
     expiresAt: input.expiresAt,
+    ...(input.voucherValidityDays === undefined ? {} : { voucherValidityDays: input.voucherValidityDays }),
     // Deliberately no status. The gateway has just minted it, so `Unclaimed` is
     // what it would say — but writing that here would make an unfetched row
     // indistinguishable from a checked one, and the detail screen must be able

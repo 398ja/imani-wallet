@@ -26,6 +26,7 @@ export {
   outstandingLiability,
   expiringSoon,
   issuedAt,
+  issuedRows,
   cashlinkState,
   cashlinkSummary,
 } from './stats.js'

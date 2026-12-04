@@ -26,7 +26,8 @@ const STATUS_REFRESH_TIMEOUT_MS = 8_000
 /** The effects and clock, passed in so the bounds can be tested without a network. */
 export interface ClaimRefreshPorts {
   fetchStatus: (cashbackId: string) => Promise<CashbackStatusReading | null>
-  recordStatus: (rowId: string, reading: CashbackStatusReading) => Promise<void>
+  /** False when the status could not be saved: the answer then counts as not heard. */
+  recordStatus: (rowId: string, reading: CashbackStatusReading) => Promise<boolean | void>
   now?: number
   timeoutMs?: number
 }
@@ -37,16 +38,21 @@ const livePorts: ClaimRefreshPorts = {
 }
 
 /**
- * A cashback on the Vouchers list whose answer could still change. A row past
- * its expiry cannot be claimed any more, so asking about it buys nothing.
+ * A Cashlink whose final status this device does not know yet.
+ *
+ * Asked even past its claim window. The window closing does not settle it: a customer may have
+ * claimed it inside the window while this device was offline, or another device took the claim
+ * notice. Until the portal says Claimed, Expired, Revoked or ManualAttention, this device cannot
+ * tell a missed claim from an expiry, and the first is money still owed. The portal keeps the
+ * record and its status after the window (gateway-portal docs/cashback.md), so each such row is
+ * asked until it settles, and then never again.
  */
-function needsRefresh(row: WalletTransaction, now: number): boolean {
+function needsRefresh(row: WalletTransaction): boolean {
   return (
     row.type === 'cashback' &&
     Boolean(row.cashbackId) &&
     Boolean(row.voucherId) &&
-    !isTerminalCashbackStatus(row.cashbackStatus) &&
-    !(row.expiresAt !== undefined && row.expiresAt <= now)
+    !isTerminalCashbackStatus(row.cashbackStatus)
   )
 }
 
@@ -71,22 +77,82 @@ function withTimeout<T>(work: Promise<T | null>, ms: number): Promise<T | null> 
 export async function refreshCashbackClaims(
   rows: readonly WalletTransaction[],
   ports: ClaimRefreshPorts = livePorts,
-): Promise<void> {
-  const now = ports.now ?? Date.now()
+): Promise<ClaimRefreshResult> {
   const timeoutMs = ports.timeoutMs ?? STATUS_REFRESH_TIMEOUT_MS
-  const queue = rows.filter((row) => needsRefresh(row, now))
+  const queue = rows.filter((row) => needsRefresh(row))
+  const asked = queue.length
+  let answered = 0
 
   // A few workers draining one queue: at most STATUS_REFRESH_CONCURRENCY
   // requests in flight, and a slow one holds up only its own worker.
   const worker = async () => {
     for (let row = queue.shift(); row; row = queue.shift()) {
       const reading = await withTimeout(ports.fetchStatus(row.cashbackId as string), timeoutMs)
-      if (reading && isTerminalCashbackStatus(reading.status)) {
-        await ports.recordStatus(row.id, reading)
+      if (!reading) continue
+      // A final answer counts only once it is saved: one that was lost leaves the row as it was,
+      // and dating the check would show stale figures as fresh.
+      if (isTerminalCashbackStatus(reading.status)) {
+        if ((await ports.recordStatus(row.id, reading)) === false) continue
       }
+      answered += 1
     }
   }
   await Promise.all(Array.from({ length: STATUS_REFRESH_CONCURRENCY }, worker))
+  return { asked, answered }
+}
+
+/**
+ * How many open Cashlinks a pass asked about, and how many the portal answered. An `Unclaimed`
+ * answer counts: it is not written to the row, but it is still news that nothing has changed.
+ */
+export interface ClaimRefreshResult {
+  asked: number
+  answered: number
+}
+
+/**
+ * When this device last heard back about every open Cashlink of a stall, per stall.
+ *
+ * Needed because only final statuses are written to the rows: a link still `Unclaimed` looks the
+ * same whether it was checked a minute ago or never, and a merchant reading "waiting to be
+ * claimed" needs to know how fresh that is. Device-local and cleared at logout with the other
+ * `imani-wallet:` keys; a missing record only means "not checked yet here".
+ */
+export const CASHLINK_CHECKED_PREFIX = 'imani-wallet:cashlink-checked:'
+
+export function lastCashlinkCheck(stallPubkey: string): number | undefined {
+  try {
+    const at = Number(localStorage.getItem(CASHLINK_CHECKED_PREFIX + stallPubkey))
+    return Number.isFinite(at) && at > 0 ? at : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function recordCashlinkCheck(stallPubkey: string, at: number): void {
+  try {
+    localStorage.setItem(CASHLINK_CHECKED_PREFIX + stallPubkey, String(at))
+  } catch {
+    // Storage full or unavailable: the screen says "not checked yet", which is the safe side.
+  }
+}
+
+/**
+ * `refreshCashbackClaims`, remembering when it last got a complete answer.
+ *
+ * Recorded only when the portal answered for EVERY open link. A pass that reached half of them
+ * would otherwise date the other half as freshly checked. A pass with nothing to ask is complete:
+ * every link has settled, so there is nothing a check could change.
+ */
+export async function checkCashlinks(
+  stallPubkey: string,
+  rows: readonly WalletTransaction[],
+  ports: ClaimRefreshPorts = livePorts,
+): Promise<{ complete: boolean; lastCheckedAt: number | undefined }> {
+  const result = await refreshCashbackClaims(rows, ports)
+  const complete = result.answered === result.asked
+  if (complete) recordCashlinkCheck(stallPubkey, ports.now ?? Date.now())
+  return { complete, lastCheckedAt: lastCashlinkCheck(stallPubkey) }
 }
 
 /**

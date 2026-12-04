@@ -230,6 +230,7 @@ export const RULES: InventoryRule[] = [
   X('imani-wallet:gift-link-next:', 'gift link secrets, refund key, recipient email'),
   X('imani-wallet:gift-restore-scan:', 'gift restore scan cursor with secrets'),
   X('imani-wallet:cashlink-locks:', 'lock secrets'),
+  X('imani-wallet:cashlink-checked:', 'when Cashlink claim statuses were last checked, keyed by stall pubkey'),
   X('imani-wallet:unsaved-receipts:', 'receipts carry tokens'),
   X('imani-wallet:voucher-splits:', 'split intents carry blinding factors'),
   X('imani-wallet:swap-intents:', 'blinding factors'),
