@@ -17,6 +17,7 @@ import {
   cardPaymentLabel,
   cardPaymentMerchantNote,
   holderCardPaymentState,
+  isReversed,
   isUnspendable,
   parsePurchaseState,
   refusalOf,
@@ -77,6 +78,25 @@ describe('the state mapping', () => {
     const disputed = parsePurchaseState(body('DISPUTED', 1000, 0, true))!
     expect(cardPaymentLabel(disputed, gbp)).toBe('Disputed')
     expect(isUnspendable(disputed)).toBe(true)
+  })
+
+  // payment-adapter#351: an early fraud warning shows on a paid voucher, but never blocks it here.
+  it('shows a fraud warning on a paid voucher without making it unspendable', () => {
+    const atRisk = parsePurchaseState({ ...body('PAID', 1000, 0), at_risk: true })!
+    expect(atRisk).toMatchObject({ status: 'paid', atRisk: true, backedMinor: 1000 })
+    expect(isReversed(atRisk)).toBe(true)
+    expect(isUnspendable(atRisk)).toBe(false)
+    expect(cardPaymentLabel(atRisk, gbp)).toBe('Fraud warning')
+    expect(cardPaymentExplanation(atRisk, gbp)).toMatch(/flagged by its bank/)
+    expect(cardPaymentMerchantNote(atRisk, gbp)).toMatch(/likely fraud/)
+  })
+
+  it('lets a refund or dispute outrank the warning, and reads an older server as no warning', () => {
+    const disputed = parsePurchaseState({ ...body('DISPUTED', 1000, 0, true), at_risk: true })!
+    expect(cardPaymentLabel(disputed, gbp)).toBe('Disputed')
+    const old = parsePurchaseState(body('PAID', 1000, 0))!
+    expect(old.atRisk).toBeUndefined()
+    expect(isReversed(old)).toBe(false)
   })
 
   it('matches a stall sale by ref, then voucher id', () => {

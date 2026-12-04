@@ -61,6 +61,15 @@ describe('PaymentReferenceBlock verification', () => {
     expect(line.getAttribute('class')).toContain('text-amber-600')
   })
 
+  it('shows a fraud warning in amber, advising a check before honouring', async () => {
+    serverSays(200, { result: 'at_risk' })
+    expect(await renderBlock()).toBe('at_risk')
+    const mark = screen.getByTestId('reference-verification')
+    expect(mark.getAttribute('class')).toContain('text-amber-600')
+    expect(mark.getAttribute('aria-label')).toBe('Fraud warning on Stripe')
+    expect(screen.getByText(/flagged this payment on Stripe as likely fraud/)).toBeTruthy()
+  })
+
   it('keeps unknown grey, never red', async () => {
     serverSays(429, {})
     expect(await renderBlock()).toBe('unknown')

@@ -27,7 +27,7 @@ export function CardPaymentBadge({
   className?: string
 }) {
   if (!isReversed(state)) return null
-  const Icon = state.status === 'disputed' ? ShieldAlert : RotateCcw
+  const Icon = state.status === 'disputed' || state.atRisk ? ShieldAlert : RotateCcw
   const label = cardPaymentLabel(state, money)
   const date = state.reversedAt ? formatDate(state.reversedAt) : ''
   const spoken = date ? `${label}, ${date}` : label
@@ -36,7 +36,7 @@ export function CardPaymentBadge({
       role="status"
       aria-label={spoken}
       data-testid="card-payment-badge"
-      data-state={state.status}
+      data-state={state.status === 'paid' && state.atRisk ? 'at_risk' : state.status}
       className={`inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-300 dark:bg-amber-950/50 dark:text-amber-200 dark:ring-amber-800 ${className}`}
     >
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
