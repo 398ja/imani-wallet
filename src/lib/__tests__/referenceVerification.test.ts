@@ -99,6 +99,11 @@ describe('verifyCardReference', () => {
     expect(await verifyCardReference(PI)).toEqual({ kind: 'reversed', result: 'disputed' })
   })
 
+  it('reports a fraud warning, not as genuine (payment-adapter#351)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, { result: 'at_risk' })))
+    expect(await verifyCardReference(PI)).toEqual({ kind: 'reversed', result: 'at_risk' })
+  })
+
   it('asks again once a cached verdict is five minutes old, so a later refund shows', async () => {
     vi.useFakeTimers()
     const fetchMock = vi

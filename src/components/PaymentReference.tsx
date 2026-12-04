@@ -82,6 +82,7 @@ const REFERENCE_STYLE = {
   verified: { Icon: CheckCircle2, tone: 'text-green-600', label: (n: string) => `Genuine payment on your ${n} account` },
   refunded: { Icon: RotateCcw, tone: 'text-amber-600', label: (n: string) => `Refunded on ${n}` },
   disputed: { Icon: ShieldAlert, tone: 'text-amber-600', label: (n: string) => `Disputed on ${n}` },
+  at_risk: { Icon: ShieldAlert, tone: 'text-amber-600', label: (n: string) => `Fraud warning on ${n}` },
   failed: { Icon: AlertTriangle, tone: 'text-red-500', label: (n: string) => `Not a matching payment on your ${n} account` },
   unknown: { Icon: HelpCircle, tone: 'text-mono-500', label: (n: string) => `Could not check this payment with ${n}` },
   checking: { Icon: HelpCircle, tone: 'text-mono-500', label: (n: string) => `Checking this payment with ${n}` },
@@ -134,6 +135,9 @@ export function CardReferenceMark({ reference }: { reference: string }) {
 function referenceSentence(answer: ReferenceVerification | undefined, n: string): string {
   if (answer === undefined) return `Checking with ${n}…`
   if (answer.kind === 'verified') return `Genuine: a succeeded payment on your ${n} account, for this amount.`
+  if (answer.kind === 'reversed' && answer.result === 'at_risk') {
+    return `The card issuer flagged this payment on ${n} as likely fraud. It may become a dispute, so consider not honouring the voucher until you have checked your ${n} dashboard.`
+  }
   if (answer.kind === 'reversed') {
     const what = answer.result === 'refunded' ? `Refunded on ${n}.` : `Disputed on ${n}.`
     return `${what} The voucher was still issued. Refunds and disputes are not handled automatically, so check your ${n} dashboard.`

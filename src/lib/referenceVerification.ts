@@ -22,8 +22,9 @@
  *
  * - `verified`: on your account, succeeded, matching the purchase.
  * - `reversed`: it was genuine, but has since been refunded or disputed on
- *   the processor (`refunded`, `disputed`). The voucher was still issued; nothing
- *   reverses it automatically yet.
+ *   the processor (`refunded`, `disputed`), or the card issuer has sent an early
+ *   fraud warning (`at_risk`, payment-adapter#351: likely to become a dispute).
+ *   The voucher was still issued; nothing reverses it automatically yet.
  * - `failed`: the server looked and it is not (`not_found`, `mismatch`).
  * - `unknown`: anything else, including unreachable, not yet succeeded, not
  *   connected, or a verdict this build does not know. Never a warning, because
@@ -33,7 +34,7 @@ import { processorOfReference } from './cardProcessor'
 
 export type ReferenceVerification =
   | { kind: 'verified' }
-  | { kind: 'reversed'; result: 'refunded' | 'disputed'; refundedMinor?: number }
+  | { kind: 'reversed'; result: 'refunded' | 'disputed' | 'at_risk'; refundedMinor?: number }
   | { kind: 'failed'; result: 'mismatch' | 'not_found'; detail?: string }
   | { kind: 'unknown'; reason: string }
 
@@ -119,7 +120,8 @@ async function ask(path: string, reference: string): Promise<ReferenceVerificati
       case 'verified':
         return { kind: 'verified' }
       case 'refunded':
-      case 'disputed': {
+      case 'disputed':
+      case 'at_risk': {
         const minor = body.refunded_minor
         return {
           kind: 'reversed',

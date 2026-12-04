@@ -39,6 +39,12 @@ export interface CardPaymentState {
   voucherId?: string
   /** The processor's payment reference (Stripe `pi_`, PayPal capture id), on the stall's own read. */
   ref?: string
+  /**
+   * The card issuer sent an early fraud warning (payment-adapter#351): likely to become a dispute.
+   * Additive on the server: `status` and `backedMinor` are unchanged by it, and refunded or
+   * disputed outrank it.
+   */
+  atRisk?: boolean
 }
 
 const STATE_PATH = '/api/v1/purchase-state'
@@ -75,6 +81,7 @@ export function parsePurchaseState(raw: unknown): CardPaymentState | undefined {
     ...(typeof r.reversed_at === 'string' ? { reversedAt: r.reversed_at } : {}),
     ...(typeof r.voucher_id === 'string' ? { voucherId: r.voucher_id } : {}),
     ...(typeof r.ref === 'string' ? { ref: r.ref } : {}),
+    ...(r.at_risk === true ? { atRisk: true } : {}),
   }
 }
 
@@ -85,7 +92,12 @@ export function isUnspendable(state: CardPaymentState | undefined): boolean {
 
 /** Whether to show a badge at all. */
 export function isReversed(state: CardPaymentState | undefined): state is CardPaymentState {
-  return state !== undefined && state.status !== 'paid'
+  return state !== undefined && (state.status !== 'paid' || state.atRisk === true)
+}
+
+/** A fraud warning shows only while nothing stronger (a refund or a dispute) does. */
+function showsFraudWarning(state: CardPaymentState): boolean {
+  return state.atRisk === true && state.status === 'paid'
 }
 
 /**
@@ -93,6 +105,7 @@ export function isReversed(state: CardPaymentState | undefined): state is CardPa
  * "Partly refunded £3.00 of £10.00" names the refund, as the issue asks.
  */
 export function cardPaymentLabel(state: CardPaymentState, money: (minor: number) => string): string {
+  if (showsFraudWarning(state)) return 'Fraud warning'
   switch (state.status) {
     case 'refunded':
       return 'Refunded'
@@ -107,6 +120,9 @@ export function cardPaymentLabel(state: CardPaymentState, money: (minor: number)
 
 /** The one-line explanation beside the badge, for the holder. */
 export function cardPaymentExplanation(state: CardPaymentState, money: (minor: number) => string): string {
+  if (showsFraudWarning(state)) {
+    return 'The card used to pay for this voucher was flagged by its bank. If the payment is disputed, the voucher can’t be spent.'
+  }
   switch (state.status) {
     case 'refunded':
       return 'Can’t be spent: the card payment for this voucher was refunded.'
@@ -121,6 +137,9 @@ export function cardPaymentExplanation(state: CardPaymentState, money: (minor: n
 
 /** The stall-side explanation on its voucher record. */
 export function cardPaymentMerchantNote(state: CardPaymentState, money: (minor: number) => string): string {
+  if (showsFraudWarning(state)) {
+    return 'The card issuer flagged this payment as likely fraud, so it may be disputed. If it is, the voucher can’t be redeemed and you may lose the payment. Check your payment dashboard before honouring it; refunding now avoids a dispute fee.'
+  }
   switch (state.status) {
     case 'refunded':
       return 'You refunded this card payment. The voucher can no longer be redeemed or passed on.'
