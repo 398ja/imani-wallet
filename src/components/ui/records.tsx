@@ -269,9 +269,13 @@ function VoucherFacts({ row, status, expiry }: { row: VoucherRow; status: Vouche
       <Fact icon={SourceIcon} label={VOUCHER_FIELD.source}>
         {VOUCHER_SOURCE[voucherSourceKind(row.source_transport)]}
       </Fact>
-      <Fact icon={Hash} label={VOUCHER_FIELD.id}>
-        <VoucherId id={row.token_id} />
-      </Fact>
+      {/* The issuance UUID (ADR 0021), what the stall and support know it by. A legacy or plain
+          ecash row has none and shows no id: the token fingerprint is never offered as one. */}
+      {typeof row.voucher_id === 'string' && row.voucher_id !== '' && (
+        <Fact icon={Hash} label={VOUCHER_FIELD.id}>
+          <VoucherId id={row.voucher_id} />
+        </Fact>
+      )}
     </dl>
   )
 }
@@ -337,8 +341,12 @@ function VoucherId({ id }: { id: string }) {
  * screen as before. A plain `<details>` rather than state, for the reasons
  * Header.tsx gives: it is keyboard-operable and needs no effect to be right.
  */
-export function HistoryListItem({ entry }: { entry: HistoryEntry }) {
-  if (entry.kind === 'single') return <TransactionListItem tx={entry.tx} />
+/**
+ * `tags`: optional small labels under the title (the merchant lists, #724's `Tag`). The customer
+ * screens pass none and render exactly as before.
+ */
+export function HistoryListItem({ entry, tags }: { entry: HistoryEntry; tags?: React.ReactNode }) {
+  if (entry.kind === 'single') return <TransactionListItem tx={entry.tx} tags={tags} />
 
   const outgoing = entry.direction === 'out'
   const Arrow = outgoing ? ArrowUpRight : ArrowDownLeft
@@ -387,6 +395,7 @@ export function HistoryListItem({ entry }: { entry: HistoryEntry }) {
               <ValidationBadge validation={worst === 'none' ? undefined : worst} />
             ) : null}
           </p>
+          {tags}
           <p className="truncate text-sm text-mono-500">
             {date}
             {memo ? ` · ${memo}` : ''}
@@ -434,7 +443,7 @@ export function HistoryListItem({ entry }: { entry: HistoryEntry }) {
  * — the stored `direction` field is hardcoded 'in' by the writer and would point
  * the wrong way on every payment.
  */
-export function TransactionListItem({ tx }: { tx: WalletTransaction }) {
+export function TransactionListItem({ tx, tags }: { tx: WalletTransaction; tags?: React.ReactNode }) {
   if (tx.type === CHECKOUT_CODE_TX_TYPE && tx.checkoutCode) return <CheckoutCodeListItem tx={tx} code={tx.checkoutCode} />
   const outgoing = tx.direction === 'out'
   const Arrow = outgoing ? ArrowUpRight : ArrowDownLeft
@@ -469,6 +478,7 @@ export function TransactionListItem({ tx }: { tx: WalletTransaction }) {
             </span>
           ) : null}
         </p>
+        {tags}
         <p className="truncate text-sm text-mono-500">
           {formatDate(tx.at)}
           {tx.link ? ` · ${giftStatusLabel(tx.link)}` : ''}

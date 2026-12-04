@@ -131,6 +131,13 @@ export interface IncomingPaymentNotificationEnvelope {
   detectedAt?: string | null
   redeemedAt?: string | null
   supportRef?: string | null
+  /**
+   * The coupon's issuer (hex pubkey), the same value the gift wrap carries as
+   * issuer_id. When it is the recipient this is a c2b payment (a stall paid with
+   * its own voucher) and the toast does not name the customer. Absent on
+   * gateways that predate it, which keeps today's behaviour.
+   */
+  issuerPubkeyHex?: string | null
 }
 
 // ---------------------------------------------------------------------------

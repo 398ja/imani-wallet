@@ -240,3 +240,24 @@ describe('the inbox row a settled arrival leaves behind', () => {
     expect(toasts).toHaveLength(1)
   })
 })
+
+describe('c2b sender privacy on the arrival toast', () => {
+  const STALL = 'a'.repeat(64)
+  const props = () => (toasts[0]!.message as { props: { pubkey?: string } }).props
+
+  it('does not name the customer when a stall receives its own voucher (c2b)', () => {
+    announceArrival({ ...VOUCHER, voucher_id: 'v-c2b', merchant_id: STALL }, STALL)
+    expect(props().pubkey).toBeUndefined()
+  })
+
+  it('names the sender of another issuer voucher (c2c)', () => {
+    announceArrival({ ...VOUCHER, voucher_id: 'v-c2c', merchant_id: 'b'.repeat(64) }, 'c'.repeat(64))
+    expect(props().pubkey).toBe(VOUCHER.sender_pubkey)
+  })
+
+  it('names the stall that paid a customer (b2c)', () => {
+    const stall = 'b'.repeat(64)
+    announceArrival({ ...VOUCHER, voucher_id: 'v-b2c', merchant_id: stall, sender_pubkey: stall }, 'c'.repeat(64))
+    expect(props().pubkey).toBe(stall)
+  })
+})

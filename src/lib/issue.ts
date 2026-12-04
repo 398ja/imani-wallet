@@ -4,6 +4,7 @@ import { toEpochSeconds as sharedToEpochSeconds } from '@imani/wallet-core'
 import { gatewayConfig } from './config'
 import { resolveNip05 } from './identity'
 import { signedFetch } from './nip98'
+import { newBundleId } from './bundleId'
 import { INTERNAL_RELAY_URL } from './relay'
 import { getWallet, notifyWalletChanged } from './wallet'
 import { buildIssueTransaction } from './transactions'
@@ -602,6 +603,51 @@ export const DELIVER_RETRY_DELAYS_MS = [1_000, 2_000, 4_000]
 const RETRYABLE_DELIVERY_STATUS = new Set([502, 503, 504])
 
 /**
+ * A multi-coupon sale declared as ONE payment (#94), so the customer is told
+ * about one sale rather than N unrelated vouchers.
+ *
+ * Until this existed, a split Sell went out as N independent deliveries with no
+ * bundle fields, unlike the customer send saga (pay.ts), which always declared
+ * its bundles. So on the customer's side each coupon announced itself, and their
+ * phone's lock screen ended on whichever coupon's push came last: "You received
+ * a £200.00 voucher" for a £1000.00 sale (imani-gateway-core#239). With the
+ * declaration, dm-poll groups the parts into one receipt, the advance notice
+ * reads "of £1000.00 (5 vouchers)", and the push names the payment.
+ *
+ * The total is the SALE, `params.faceValueMinor`: what the merchant charged and
+ * the customer paid for, which is exactly what "the payment" means. It is a
+ * declaration, as it is for pay.ts: recipients show it as the payment's size
+ * and never book it. `issueAndDeliver` already logs when the delivered parts
+ * do not add up to it.
+ */
+export interface SaleBundle {
+  bundleId: string
+  total: number
+  count: number
+}
+
+/** Null for a single coupon: one voucher is not a bundle, and declares nothing. */
+export function saleBundle(parts: number, params: IssueParams): SaleBundle | null {
+  if (parts < 2) return null
+  return { bundleId: newBundleId(), total: params.faceValueMinor, count: parts }
+}
+
+/** The bundle fields of one part's delivery, in SendTokenDmRequest's spelling. */
+export function bundleFields(bundle: SaleBundle | null, index: number): Record<string, unknown> {
+  if (!bundle) return {}
+  return {
+    bundle_id: bundle.bundleId,
+    bundle_total: bundle.total,
+    bundle_part_index: index,
+    bundle_part_count: bundle.count,
+    // Same format the send saga uses (`${bundle_id}:${bundle_part_index}`), so
+    // the two senders' parts look alike to every reader of them.
+    bundle_part_id: `${bundle.bundleId}:${index}`,
+    bundle_attempt: 0,
+  }
+}
+
+/**
  * Hand the coupon to the customer as a NIP-17 gift-wrapped DM.
  *
  * The GATEWAY does the wrapping, not this code. TokenDmTransferAdapter builds
@@ -612,9 +658,12 @@ const RETRYABLE_DELIVERY_STATUS = new Set([502, 503, 504])
  * merchant attribution rides on `issuer_id` inside the payload — which is also
  * what the wallet groups coupons by — not on the signed envelope.
  */
+
 async function deliver(
   voucher: IssuedVoucher,
   params: IssueParams,
+  bundle: SaleBundle | null = null,
+  index = 0,
 ): Promise<{ event_id?: string; eventId?: string }> {
   const body = {
     recipient_pubkey: params.recipientPubkey,
@@ -638,6 +687,9 @@ async function deliver(
     expires_at: toEpochSeconds(voucher.expires_at),
     // The gateway-reachable url, NOT the browser's — see INTERNAL_RELAY_URL.
     relay_urls: [INTERNAL_RELAY_URL],
+    // A retry resends the same declaration: the receiver dedupes a part by its
+    // index, so a resent part is not counted twice.
+    ...bundleFields(bundle, index),
   }
 
   let response = await signedFetch('/api/v1/dm/tokens/send', 'POST', body)
@@ -774,8 +826,10 @@ export async function issueAndDeliver(
   // part k means exactly parts 1..k-1 landed, which is a fact worth reporting.
   const delivered: IssuedVoucher[] = []
   const eventIds: string[] = []
+  // One id for the whole sale, decided before the first part goes out.
+  const bundle = saleBundle(created.length, params)
 
-  for (const part of created) {
+  for (const [index, part] of created.entries()) {
     let ready: IssuedVoucher
     try {
       onStage?.('minting')
@@ -795,7 +849,7 @@ export async function issueAndDeliver(
       ready = params.expiryDays === NEVER_EXPIRES ? minted : await waitForExpiry(minted)
 
       onStage?.('delivering')
-      const result = await deliver(ready, params)
+      const result = await deliver(ready, params, bundle, index)
       eventIds.push(result.event_id ?? result.eventId ?? '')
     } catch (error) {
       // Report what DID land before failing — for a mint failure as well as a

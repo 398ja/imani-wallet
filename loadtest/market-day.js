@@ -146,6 +146,15 @@ function durationSeconds(text) {
 
 const DAY_SECONDS = durationSeconds(DAY)
 
+// The opening crowd arrives over the first stage, not in one instant. ramping-vus
+// starts `startVUs` (a fifth of the peak) at t=0, and every one of them made its
+// sale in its first iteration, so 51 sales hit the gateway in a single second on
+// 2026-12-03: their payments landed together and ~50 voucher mints queued at the
+// mint, which is what set the run's mint-wait tail. No market opens like that.
+// Each customer that starts inside the opening window waits a random part of it
+// before buying. 0 restores the old all-at-once start.
+const ARRIVAL_SPREAD_SECONDS = Number(__ENV.ARRIVAL_SPREAD_SECONDS ?? Math.max(1, Math.round(DAY_SECONDS / 30)))
+
 // Stalls take the top of the pool, customers the bottom, so a customer index
 // and a stall index never collide. The pool is indexed by position and stable
 // across runs, which is what makes that assignment reproducible.
@@ -716,6 +725,11 @@ export function customer(data) {
   const canAcquire = !(data && data.acquiringRefused)
 
   if (firstIteration && canAcquire && COUPONS_PER_CUSTOMER > 0) {
+    const sinceOpen = (Date.now() - exec.scenario.startTime) / 1000
+    if (ARRIVAL_SPREAD_SECONDS > 0 && sinceOpen < ARRIVAL_SPREAD_SECONDS) {
+      sleep(Math.random() * (ARRIVAL_SPREAD_SECONDS - sinceOpen))
+    }
+
     // A STALL issues the coupon, not the customer.
     //
     // This was wrong at first and the fix is a domain correction, not a

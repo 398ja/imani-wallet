@@ -4,6 +4,7 @@ import type { TransactionRow, VoucherRow } from '@imani/wallet-storage'
 import { getWallet, listVouchers, notifyWalletChanged } from './wallet'
 import { legacyApi } from './legacyBridge'
 import { couponsFor, issuerKey, toMerchants, toVoucher, type Merchant } from './merchants'
+import { newBundleId } from './bundleId'
 import { merchantStatus } from './merchant'
 import { getSigner } from './nap'
 import { hasSelfLockedProof } from './selfLockedCoupons'
@@ -285,8 +286,9 @@ export const RETRY_POLL_INTERVAL_MS = 2_000
  * no-opped, leaving the just-spent coupon in the wallet at full face value while
  * `{...row}` spread nothing and the change row lost its issuer, unit and
  * decimals. `couponsFor`'s doc in merchants.ts already spells out why voucher_id
- * cannot address one coupon: it is a merchant TEMPLATE id, shared between
- * coupons issued together, so even a hit could have returned the wrong row.
+ * cannot address one coupon: it is the issuance id, kept by every row split
+ * from the same voucher (this change row included), so even a hit could have
+ * returned the wrong row.
  *
  * Exported for tests: this is the money-losing path and it is worth pinning.
  */
@@ -2016,18 +2018,6 @@ async function sendPart(
   )
 
   return { sendId, taken }
-}
-
-/**
- * 32 lowercase hex — the width the recipient's parser matches.
- *
- * Not a stylistic choice: dm-poll's `Bundle-Id: /([0-9a-f]{32})/` is what turns
- * several arriving coupons into one receipt, and a bundle id of any other shape
- * simply does not match, leaving the recipient with N unexplained vouchers.
- */
-function newBundleId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 /**

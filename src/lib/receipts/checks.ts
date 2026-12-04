@@ -161,6 +161,8 @@ function vouched(body: CheckBody, payee: string, roster: RosterView | undefined)
   const until = t.owner_attestation?.expires_at
   if (typeof until !== 'string') return false
   // The stall's signature over (stall, till, role, until) is the authority; `until` bounds it.
+  // Verifying, not trusting: the role is checked against the stall's signature over it.
+  // nosemgrep: semgrep.imani-role-from-local-storage
   const refusal = checkOwnerAttestation(
     { stall_pubkey: t.stall_pubkey, lock_key: t.lock_key, role: t.role, owner_attestation: t.owner_attestation },
     payee,

@@ -29,6 +29,7 @@
 import { parseCashAttestation, verifyCashAttestation } from './cashAttestation'
 import { parseIssuanceWarrant, verifyIssuanceWarrant } from './issuanceWarrant'
 import { isVoucherIssuance, warrantIssuedAt, type WalletTransaction } from './transactions'
+import { cashlinkSummary, type CashlinkSummary } from './stats'
 
 // `isVoucherIssuance`: a Sell coupon and a cashback code both take money at a
 // counter and both are the merchant's own liability, so both belong in a
@@ -341,7 +342,17 @@ export interface ReconciliationTotals {
    * `understated` counts SALES, not rows: one sale delivered in two parts of
    * five is one thing to look at.
    */
-  counts: { authorised: number; unwarranted: number; mismatch: number; understated: number }
+  counts: {
+    authorised: number
+    unwarranted: number
+    mismatch: number
+    understated: number
+    /**
+     * How many SALES the authorised rows make up. A sale the portal split into several coupons
+     * is several rows and one sale, so `authorised` counts coupons and this counts sales.
+     */
+    authorisedSales: number
+  }
 }
 
 /**
@@ -364,15 +375,17 @@ export function totalReconciliation(
     understatedSignedMinor: 0,
     missingMinor: 0,
     attestedMinor: 0,
-    counts: { authorised: 0, unwarranted: 0, mismatch: 0, understated: 0 },
+    counts: { authorised: 0, unwarranted: 0, mismatch: 0, understated: 0, authorisedSales: 0 },
   }
   const understatedSales = new Set<string>()
+  const authorisedSales = new Set<string>()
 
   for (const item of reconciled) {
     const amount = Number.isFinite(item.row.amount) ? item.row.amount : 0
     if (item.verdict === 'authorised') {
       totals.authorisedMinor += amount
       totals.counts.authorised += 1
+      authorisedSales.add(saleKeyOf(item.row))
       if (item.paid === 'attested') totals.attestedMinor += amount
     } else if (item.verdict === 'unwarranted') {
       totals.unwarrantedMinor += amount
@@ -396,7 +409,17 @@ export function totalReconciliation(
     }
   }
 
+  totals.counts.authorisedSales = authorisedSales.size
   return totals
+}
+
+/**
+ * The sale a row belongs to: its warrant's nonce, which every part of a split sale shares and
+ * which is inside the signature already verified. A row without one is its own sale.
+ */
+function saleKeyOf(row: WalletTransaction): string {
+  const warrant = parseIssuanceWarrant(row.issuanceWarrant)
+  return warrant.state === 'present' ? `nonce:${warrant.saleNonce}` : `row:${row.id}`
 }
 
 /**
@@ -453,6 +476,21 @@ export interface ReconciliationLine {
   missingMinor: number
   counts: ReconciliationTotals['counts']
   /**
+   * Everything issued or put out in this currency, by where it stands, whatever its signature
+   * says. The signature lines above answer "did this stall authorise it?"; this answers "has it
+   * reached a customer?", and is the same split the Dashboard shows.
+   *
+   * `issuedMinor` is Sell coupons plus Cashlinks once claimed: the Dashboard's "Issued in total",
+   * computed by the same rule (`issuedAt`). Waiting, burnt and needs-attention Cashlinks sit
+   * beside it, and `totalMinor` is all of it.
+   */
+  breakdown: {
+    sellMinor: number
+    cashlinks: CashlinkSummary
+    issuedMinor: number
+    totalMinor: number
+  }
+  /**
    * Whether anything here needs a human.
    *
    * True for MISMATCHES and for understated sales: both want a human, though
@@ -475,6 +513,8 @@ export interface ReconciliationLine {
 export function summariseReconciliation(
   rows: readonly WalletTransaction[],
   stallPubkey: string,
+  /** For whether a Cashlink's claim window has closed. */
+  now: number = Date.now(),
 ): ReconciliationLine[] {
   const lines: ReconciliationLine[] = []
 
@@ -488,6 +528,11 @@ export function summariseReconciliation(
   }
 
   for (const [unit, totals] of reconcileByUnit(rows, stallPubkey)) {
+    const sellMinor = rows
+      .filter((row) => row.type === 'issued' && row.unit === unit)
+      .reduce((total, row) => total + (Number.isFinite(row.amount) ? row.amount : 0), 0)
+    const cashlinks = cashlinkSummary(rows, { unit, now })
+    const issuedMinor = sellMinor + cashlinks.claimed.value
     lines.push({
       unit,
       decimals: decimalsFor.get(unit) ?? 0,
@@ -499,7 +544,17 @@ export function summariseReconciliation(
       understatedSignedMinor: totals.understatedSignedMinor,
       missingMinor: totals.missingMinor,
       counts: totals.counts,
-      needsAttention: totals.counts.mismatch > 0 || totals.counts.understated > 0,
+      breakdown: {
+        sellMinor,
+        cashlinks,
+        issuedMinor,
+        totalMinor:
+          issuedMinor + cashlinks.waiting.value + cashlinks.burnt.value + cashlinks.attention.value,
+      },
+      needsAttention:
+        totals.counts.mismatch > 0 ||
+        totals.counts.understated > 0 ||
+        cashlinks.attention.count > 0,
     })
   }
 

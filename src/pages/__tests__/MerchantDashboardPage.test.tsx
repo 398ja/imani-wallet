@@ -45,13 +45,19 @@ function issued({ id, inDays, amount = 1000 }: { id: string; inDays: number; amo
   }
 }
 
-const rows: ReturnType<typeof issued>[] = []
+const rows: Record<string, unknown>[] = []
 
 vi.mock('../../lib/wallet', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/wallet')>()),
   listTransactions: () => Promise.resolve(rows),
   listVouchers: () => Promise.resolve([]),
   onWalletChanged: () => () => {},
+}))
+
+// The status refresh asks the gateway. Each test's rows carry the status they mean.
+vi.mock('../../lib/cashbackVouchers', () => ({
+  refreshCashbackClaims: async () => ({ asked: 0, answered: 0 }),
+  checkCashlinks: async () => ({ complete: true, lastCheckedAt: undefined }),
 }))
 
 vi.mock('../../components/SubscriptionNotice', () => ({
@@ -64,7 +70,7 @@ import { MerchantDashboardPage } from '../MerchantDashboardPage'
 
 afterEach(cleanup)
 
-function show(transactions: ReturnType<typeof issued>[]) {
+function show(transactions: Record<string, unknown>[]) {
   rows.length = 0
   rows.push(...transactions)
   return render(
@@ -255,5 +261,50 @@ describe('the overall total issued', () => {
 
     // Assert: still the overall total.
     await waitFor(() => expect(screen.getByTestId('total-issued').textContent).toMatch(/Issued in total.*35\.00/))
+  })
+})
+
+/** A Cashlink row as `buildCashbackTransaction` stores it, plus the status read back later. */
+function cashlink(id: string, amount: number, over: Record<string, unknown> = {}) {
+  return {
+    id: `cashback:${id}`,
+    txId: `cashback:${id}`,
+    type: 'cashback',
+    direction: 'out',
+    timestamp: Date.now() - DAY,
+    amount,
+    unit: 'EUR',
+    decimals: 2,
+    cashbackId: id,
+    voucherId: `cl-${id}`,
+    expiresAt: Math.floor((Date.now() + 10 * DAY) / 1000),
+    ...over,
+  }
+}
+
+describe('Cashlinks on the dashboard', () => {
+  it('counts a claimed link as issued and shows a waiting one beside the totals', async () => {
+    show([
+      issued({ id: 'v1', inDays: 30, amount: 1000 }),
+      cashlink('c1', 300, { cashbackStatus: 'Claimed', claimedAt: Date.now() - DAY }),
+      cashlink('c2', 200),
+    ])
+
+    await waitFor(() =>
+      expect(screen.getByTestId('total-issued').textContent).toMatch(/Issued in total.*13\.00/),
+    )
+    const waiting = screen.getByTestId('cashlinks-waiting')
+    expect(waiting.textContent).toMatch(/Cashlinks waiting to be claimed.*2\.00/)
+    expect(waiting.textContent).toMatch(/1 link\./)
+    expect(screen.getByText('incl. 1 Cashlink claimed')).toBeTruthy()
+  })
+
+  it('shows no waiting line when every link has been claimed', async () => {
+    show([cashlink('c1', 300, { cashbackStatus: 'Claimed' })])
+
+    await waitFor(() =>
+      expect(screen.getByTestId('total-issued').textContent).toMatch(/3\.00/),
+    )
+    expect(screen.queryByTestId('cashlinks-waiting')).toBeNull()
   })
 })
