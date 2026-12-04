@@ -35,6 +35,7 @@ import { useVoucherLedgerStatus, type VoucherLedgerState } from '../hooks/useVou
 import { CardReferenceMark, CopyReferenceButton, PaymentReferenceBlock } from '../components/PaymentReference'
 import { cardReferenceOf } from '../lib/paymentReference'
 import { CardPaymentBadge, CardPaymentNotice } from '../components/CardPaymentBadge'
+import { DisputeEvidencePanel } from '../components/DisputeAlert'
 import { useStallCardPaymentState } from '../hooks/useCardPaymentState'
 import { onWalletChanged } from '../lib/wallet'
 import { handlerFor } from '../lib/terminalAttribution'
@@ -750,6 +751,10 @@ export function VoucherRecordDetail({ voucher, stallPubkey }: { voucher: Voucher
       </Panel>
 
       <CardPaymentNotice state={cardPayment} money={money} audience="stall" />
+      <DisputeEvidencePanel
+        state={cardPayment}
+        redemptions={claims.map((c) => ({ at: c.at, amountWords: money(c.amount) }))}
+      />
 
       {/*
         The movements themselves, so the total above can be checked rather than

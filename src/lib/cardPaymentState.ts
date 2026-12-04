@@ -45,6 +45,13 @@ export interface CardPaymentState {
    * disputed outrank it.
    */
   atRisk?: boolean
+  /**
+   * Stripe's reason for an OPEN dispute (payment-adapter#353), on the stall's own read only. Gone once
+   * the dispute closes.
+   */
+  disputeReason?: string
+  /** The stall's deadline (ISO-8601) to submit evidence for an OPEN dispute, on the stall's own read only. */
+  disputeDueBy?: string
 }
 
 const STATE_PATH = '/api/v1/purchase-state'
@@ -82,6 +89,10 @@ export function parsePurchaseState(raw: unknown): CardPaymentState | undefined {
     ...(typeof r.voucher_id === 'string' ? { voucherId: r.voucher_id } : {}),
     ...(typeof r.ref === 'string' ? { ref: r.ref } : {}),
     ...(r.at_risk === true ? { atRisk: true } : {}),
+    ...(typeof r.dispute_reason === 'string' && r.dispute_reason ? { disputeReason: r.dispute_reason } : {}),
+    ...(typeof r.dispute_due_by === 'string' && !Number.isNaN(Date.parse(r.dispute_due_by))
+      ? { disputeDueBy: r.dispute_due_by }
+      : {}),
   }
 }
 

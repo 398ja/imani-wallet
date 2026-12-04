@@ -24,6 +24,7 @@ import {
 import { currencyDecimals, formatDate, formatFace } from '../lib/format'
 import type { MerchantProfile } from '../lib/merchant'
 import { DEFAULT_RANGE_DAYS, RANGES, rangeFrom } from '../lib/dashboardRange'
+import { DisputeDeadlineAlert } from '../components/DisputeAlert'
 
 /**
  * Dashboard — possa-merchant's, on data this wallet can actually stand behind.
@@ -136,6 +137,10 @@ export function MerchantDashboardPage({
           It renders nothing at all outside the seven-day window, so this costs
           an absent element on every other day of the year. */}
       <SubscriptionNotice pubkey={pubkey} />
+
+      {/* payment-adapter#353: open card disputes and their evidence deadlines, on the owner's
+          screen and never the till, for the same reason as the subscription notice. */}
+      <DisputeDeadlineAlert stallPubkey={pubkey} />
 
       {/* The balance, off the till and onto the screen you choose to open.
 
