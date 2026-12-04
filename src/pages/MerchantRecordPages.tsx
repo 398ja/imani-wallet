@@ -21,7 +21,6 @@ import {
   DetailRow,
   RawDetails,
   Centered,
-  IdentityInline,
   Pagination,
   usePagination,
   Switch,
@@ -42,7 +41,6 @@ import { entryKey, groupHistory } from '../lib/historyGroups'
 import { claimEntries, pageOf, parsePage, recentClaims } from '../lib/voucherClaims'
 import { expiringSoon } from '../lib/stats'
 import { formatDate, formatFace } from '../lib/format'
-import { identityLabel, useIdentity } from '../lib/identity'
 import {
   isVoucherIssuance,
   issuedVoucher,
@@ -694,9 +692,8 @@ export function VoucherRecordDetail({ voucher, stallPubkey }: { voucher: Voucher
           // Kept even when absent, unlike the rest: "expires 3 Sep" and "never
           // expires" are different facts, and a missing row reads as the second.
           ['Expires', formatDate(row.expiresAt) || 'No expiry'],
-          // Who they are, not their key: face, name, handle (#324: the key
-          // is not shown anywhere on this screen).
-          ['Customer', row.counterparty ? <IdentityInline pubkey={row.counterparty} /> : undefined],
+          // No "Customer" row (C2B privacy): the buyer stays on the stored
+          // record (`counterparty`) but is never shown to the stall.
           ['Voucher id', row.voucherId],
         ]).map(([label, value]) => (
           <DetailRow key={label} label={label} value={value} />
@@ -1057,9 +1054,6 @@ function IssuedCouponRow({
   // long do I have?"), so it leads the second line rather than hiding in detail.
   // `now` is the load time, not a fresh clock read — see useMerchantTransactions.
   const expired = tx.expiresAt !== undefined && tx.expiresAt <= now
-  // One fetch per customer, not per row: `merchantBranding` caches by pubkey,
-  // and a merchant's list is mostly repeat customers.
-  const customer = useIdentity(tx.counterparty)
   const claimLabel = cashbackClaimLabel(tx)
   const percent = claimedPercent(claimedMinor, tx.amount)
   const pie = pieExpiry(tx.expiresAt, now)
@@ -1107,7 +1101,7 @@ function IssuedCouponRow({
             : expired
               ? `Expired ${formatDate(tx.expiresAt)}`
               : `Expires ${formatDate(tx.expiresAt)}`}
-          {tx.counterparty ? ` · ${identityLabel(tx.counterparty, customer)}` : ''}
+          {/* No buyer here (C2B privacy): it stays on the row, never on screen. */}
           {/* A cashback's claim state comes from the portal, which does know it. */}
           {claimLabel ? ` · ${claimLabel}` : ''}
           {/* Which till sold it (#160 phase 6, F3), named from the roster, "(no longer in

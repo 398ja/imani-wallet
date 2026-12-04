@@ -36,7 +36,7 @@ import {
   validationStatus,
   type ValidationStatus,
 } from '../lib/validationStatus'
-import { cashlinkReturnsOf, isC2B, returnOfLabel, otherParty, toTransaction, transactionLabel, type WalletTransaction } from '../lib/transactions'
+import { cashlinkReturnsOf, isC2B, isStallSale, returnOfLabel, otherParty, toTransaction, transactionLabel, type WalletTransaction } from '../lib/transactions'
 import { RefusedCouponsNote } from '../components/ui/RefusedCouponsNote'
 import { fetchCashbackLink, useCashbackStatus } from '../lib/cashback'
 import { formatCashbackLink } from '../lib/claimLink'
@@ -546,7 +546,7 @@ export function TransactionPage({
   const ownStall = tx.merchantId !== undefined && tx.merchantId === pubkey
   const party = otherParty(tx, pubkey)
   // C2B: the stall does not see who paid it. The row still records them.
-  const hideSender = isC2B(tx, pubkey)
+  const hideSender = isC2B(tx, pubkey) || isStallSale(tx)
   // A merchant came from their own transaction list. The merchant page behind
   // `merchantId` is the CUSTOMER's view of a stall they hold coupons from —
   // sending a merchant there lands them on a page about themselves that they

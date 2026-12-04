@@ -957,6 +957,15 @@ export function isC2B(tx: Pick<WalletTransaction, 'direction' | 'merchantId'>, v
   return viewer !== undefined && viewer !== '' && tx.direction === 'in' && tx.merchantId === viewer
 }
 
+/**
+ * A voucher this stall sold or issued to a customer (the other half of C2B). Issuance rows only
+ * exist in the issuing stall's own wallet, so their `counterparty` is always a customer: it stays
+ * stored on the row, the stall's screens never display it.
+ */
+export function isStallSale(tx: Pick<WalletTransaction, 'type'>): boolean {
+  return isVoucherIssuance(tx)
+}
+
 /** Same rule for a voucher that just arrived, before it is a transaction row. */
 export function isC2BArrival(issuer: string | undefined, recipient: string | undefined): boolean {
   return !!issuer && !!recipient && issuer.toLowerCase() === recipient.toLowerCase()
@@ -985,7 +994,7 @@ export function otherParty(
   const ownStall = pubkey !== undefined && tx.merchantId === pubkey
   // A gift link's counterparty is the link key, which names nobody: the Link section says who it is.
   if (tx.link && !ownStall) return undefined
-  if (isC2B(tx, pubkey)) return undefined
+  if (isC2B(tx, pubkey) || isStallSale(tx)) return undefined
   const who = ownStall || tx.type === 'sent' ? tx.counterparty : (tx.merchantId ?? tx.counterparty)
   if (!who) return undefined
   // Only one kind of person is ever across the counter from your own stall.
