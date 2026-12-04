@@ -7,5 +7,13 @@
  * would be worse than useless: two dashboards disagreeing about takings is
  * indistinguishable from money going missing.
  */
-export type { MerchantStats } from '@imani/reports'
-export { merchantStats, outstandingLiability, expiringSoon } from '@imani/reports'
+export type { MerchantStats, CashlinkState, CashlinkSummary } from '@imani/reports'
+export {
+  merchantStats,
+  outstandingLiability,
+  expiringSoon,
+  issuedAt,
+  issuedRows,
+  cashlinkState,
+  cashlinkSummary,
+} from '@imani/reports'

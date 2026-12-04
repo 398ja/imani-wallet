@@ -36,14 +36,14 @@ import {
   validationStatus,
   type ValidationStatus,
 } from '../lib/validationStatus'
-import { cashlinkReturnsOf, returnOfLabel, otherParty, toTransaction, transactionLabel, type WalletTransaction } from '../lib/transactions'
+import { cashlinkReturnsOf, isC2B, isStallSale, returnOfLabel, otherParty, toTransaction, transactionLabel, type WalletTransaction } from '../lib/transactions'
 import { RefusedCouponsNote } from '../components/ui/RefusedCouponsNote'
 import { fetchCashbackLink, useCashbackStatus } from '../lib/cashback'
 import { formatCashbackLink } from '../lib/claimLink'
 import { CancelCashback, ClaimLinkPanel } from '../components/CashbackClaimLink'
 import { GiftLinkSection } from '../components/GiftLinkSection'
 import { ReceiptSection } from '../components/ReceiptSection'
-import { BACK_HOME, NO_LONGER_HELD } from '../lib/voucherRowCopy'
+import { BACK_HOME, NO_LONGER_HELD, RAW_TOKEN_FINGERPRINT, RAW_VOUCHER_ID } from '../lib/voucherRowCopy'
 
 /**
  * One record, in full.
@@ -545,6 +545,8 @@ export function TransactionPage({
   // the merchant, so it names nobody the transaction was WITH.
   const ownStall = tx.merchantId !== undefined && tx.merchantId === pubkey
   const party = otherParty(tx, pubkey)
+  // C2B: the stall does not see who paid it. The row still records them.
+  const hideSender = isC2B(tx, pubkey) || isStallSale(tx)
   // A merchant came from their own transaction list. The merchant page behind
   // `merchantId` is the CUSTOMER's view of a stall they hold coupons from —
   // sending a merchant there lands them on a page about themselves that they
@@ -694,12 +696,12 @@ export function TransactionPage({
           ['Merchant', tx.merchantId && !ownStall ? <IdentityInline pubkey={tx.merchantId} /> : undefined],
           [
             'Counterparty',
-            tx.counterparty && tx.counterparty !== party?.pubkey ? (
+            !hideSender && tx.counterparty && tx.counterparty !== party?.pubkey ? (
               <IdentityInline pubkey={tx.counterparty} />
             ) : undefined,
           ],
-          ['Voucher id', tx.tokenId],
-          ['Issuance id', tx.voucherId],
+          [RAW_TOKEN_FINGERPRINT, tx.tokenId],
+          [RAW_VOUCHER_ID, tx.voucherId],
           ['Cashback id', tx.cashbackId],
           ['Bundle id', tx.bundleId],
           // Where the machine strings live, beside the other ids. These are

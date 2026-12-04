@@ -92,6 +92,7 @@ export function Header({
         {!loading && !terminal && <KeyBackupIndicator pubkey={profile.pubkey} className="shrink-0" />}
         <Link
           to="/profile"
+          data-header-avatar=""
           className="pressable flex min-w-0 items-center gap-3 rounded-full outline-none ring-mono-400 focus-visible:ring-2"
         >
           <Avatar

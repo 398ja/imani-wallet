@@ -186,6 +186,11 @@ export interface WalletTransaction {
   /** When the customer redeemed it, epoch milliseconds. */
   claimedAt?: number
   /**
+   * On a Cashlink: the stall's voucher validity in days when it was created, so a claimed link's
+   * voucher has a real expiry (`issuedRows`). 0 is never. Absent on links made before it was kept.
+   */
+  voucherValidityDays?: number
+  /**
    * sha256(transferred token)[:32]: the gateway's `sent_voucher_id` on a
    * `sent` row, and the received token's fingerprint on a `received` one. The
    * id a customer-to-customer transfer signature (#91) is keyed on.
@@ -339,6 +344,7 @@ export function toTransaction(row: TransactionRow): WalletTransaction {
     // reports an ISO instant, this row stores milliseconds, and a relay
     // round-trip could turn either into seconds.
     claimedAt: r.claimedAt === undefined || r.claimedAt === null ? undefined : toEpochMs(r.claimedAt),
+    voucherValidityDays: finiteNumber(r.voucherValidityDays),
     // Either spelling, as for the issuance evidence above.
     transferId: str(r.transferId) ?? str(r.transfer_id),
     transferSignature: str(r.transferSignature) ?? str(r.transfer_signature),
@@ -822,6 +828,8 @@ export function buildCashbackTransaction(input: {
   memo?: string
   /** Epoch SECONDS, as the gateway reports it. */
   expiresAt?: number
+  /** The stall's voucher validity sent with the request, in days; 0 is never. */
+  voucherValidityDays?: number
   at: number
   /**
    * The warrant this stall signed for the sale, verbatim.
@@ -852,6 +860,7 @@ export function buildCashbackTransaction(input: {
     ...(input.voucherId ? { voucherId: input.voucherId } : {}),
     memo: input.memo || 'Cashlink issued',
     expiresAt: input.expiresAt,
+    ...(input.voucherValidityDays === undefined ? {} : { voucherValidityDays: input.voucherValidityDays }),
     // Deliberately no status. The gateway has just minted it, so `Unclaimed` is
     // what it would say — but writing that here would make an unfetched row
     // indistinguishable from a checked one, and the detail screen must be able
@@ -939,6 +948,30 @@ export function buildReceivedTransaction(input: {
 }
 
 /**
+ * C2B: a customer paying a business. On the stall's own record that is an incoming row of the
+ * stall's own voucher (a stall only ever accepts what it issued). The customer's identity is
+ * withheld from the stall's screens on these rows: it stays on the stored row (`counterparty`),
+ * only the display drops it. C2C and B2C rows keep naming the sender.
+ */
+export function isC2B(tx: Pick<WalletTransaction, 'direction' | 'merchantId'>, viewer?: string): boolean {
+  return viewer !== undefined && viewer !== '' && tx.direction === 'in' && tx.merchantId === viewer
+}
+
+/**
+ * A voucher this stall sold or issued to a customer (the other half of C2B). Issuance rows only
+ * exist in the issuing stall's own wallet, so their `counterparty` is always a customer: it stays
+ * stored on the row, the stall's screens never display it.
+ */
+export function isStallSale(tx: Pick<WalletTransaction, 'type'>): boolean {
+  return isVoucherIssuance(tx)
+}
+
+/** Same rule for a voucher that just arrived, before it is a transaction row. */
+export function isC2BArrival(issuer: string | undefined, recipient: string | undefined): boolean {
+  return !!issuer && !!recipient && issuer.toLowerCase() === recipient.toLowerCase()
+}
+
+/**
  * Who is on the other side of this movement, and what to call them.
  *
  * `counterparty` is that person by construction — the sender of an arriving
@@ -961,6 +994,7 @@ export function otherParty(
   const ownStall = pubkey !== undefined && tx.merchantId === pubkey
   // A gift link's counterparty is the link key, which names nobody: the Link section says who it is.
   if (tx.link && !ownStall) return undefined
+  if (isC2B(tx, pubkey) || isStallSale(tx)) return undefined
   const who = ownStall || tx.type === 'sent' ? tx.counterparty : (tx.merchantId ?? tx.counterparty)
   if (!who) return undefined
   // Only one kind of person is ever across the counter from your own stall.
@@ -980,10 +1014,24 @@ export function isVoucherIssuance(row: Pick<WalletTransaction, 'type'>): boolean
   return row.type === 'issued' || row.type === 'cashback'
 }
 
+/**
+ * A `'sent'` row whose recipient is the stall that issued the coupon: the customer paid that stall
+ * with its own coupon (C2B). Read off the stored row, so rows recorded before this existed qualify.
+ */
+export function isPaymentToIssuer(tx: Pick<WalletTransaction, 'type' | 'counterparty' | 'merchantId'>): boolean {
+  return (
+    tx.type === 'sent' &&
+    !!tx.counterparty &&
+    !!tx.merchantId &&
+    tx.counterparty.toLowerCase() === tx.merchantId.toLowerCase()
+  )
+}
+
 /** Human label for the row type. */
 export function transactionLabel(tx: WalletTransaction): string {
   if (tx.type === 'payment') return 'Paid'
-  if (tx.type === 'sent') return 'Sent'
+  // A send to the stall that issued the coupon is a payment to it (the Send screen says "Paid" too).
+  if (tx.type === 'sent') return isPaymentToIssuer(tx) ? 'Paid' : 'Sent'
   if (tx.type === 'cashback') return 'Cashlink'
   // #410 G14: a gift minted locked. Neither row is balance: the memo says where it stands.
   if (tx.type === 'gift_sent') return 'Gift sent'

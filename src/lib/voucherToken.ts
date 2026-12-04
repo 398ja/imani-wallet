@@ -702,6 +702,11 @@ function dleqOf(raw: unknown): TokenProof['dleq'] {
  * app uses, which is exactly the substitution these probes exist to avoid.
  */
 export function tokenProofs(token: string): TokenProof[] {
+  // A fresh array: callers sort and filter the list in place. The proofs in it stay frozen.
+  return [...memoised(proofsByToken, token, tokenProofsOf)]
+}
+
+function tokenProofsOf(token: string): TokenProof[] {
   const root = decodeTokenRoot(token)
   const documents = validateVoucherDocuments(root.v, rootProofCount(root))
   const entries = (root.t ?? []) as Array<Record<string, unknown>>
@@ -730,7 +735,46 @@ export function tokenProofs(token: string): TokenProof[] {
   })
 }
 
+/**
+ * A token is immutable bytes, so what it decodes to is a pure function of the string. The wallet
+ * re-reads every held coupon on every balance, send and checkout render, and decoding (base64,
+ * CBOR, the NUT-10 secrets) was ~95% of that time. Answers, and refusals, are kept per token
+ * string; the values are frozen so a caller cannot change what the next caller reads.
+ */
+const MEMO_LIMIT = 4096
+type Memo<T> = Map<string, { ok: true; value: T } | { ok: false; error: unknown }>
+const proofsByToken: Memo<TokenProof[]> = new Map()
+const parsedByToken: Memo<ParsedVoucherToken> = new Map()
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !ArrayBuffer.isView(value) && !Object.isFrozen(value)) {
+    Object.freeze(value)
+    for (const v of Object.values(value)) deepFreeze(v)
+  }
+  return value
+}
+
+function memoised<T>(memo: Memo<T>, token: string, compute: (token: string) => T): T {
+  if (typeof token !== 'string') return compute(token)
+  let hit = memo.get(token)
+  if (!hit) {
+    try {
+      hit = { ok: true, value: deepFreeze(compute(token)) }
+    } catch (error) {
+      hit = { ok: false, error }
+    }
+    if (memo.size >= MEMO_LIMIT) memo.clear()
+    memo.set(token, hit)
+  }
+  if (hit.ok) return hit.value
+  throw hit.error
+}
+
 export function parseVoucherToken(token: string): ParsedVoucherToken {
+  return memoised(parsedByToken, token, parseVoucherTokenOf)
+}
+
+function parseVoucherTokenOf(token: string): ParsedVoucherToken {
   const root = decodeTokenRoot(token)
 
   const entries = (root.t ?? []) as Array<Record<string, unknown>>
@@ -917,6 +961,20 @@ function creditedSats(parsed: ParsedVoucherToken): number {
  * link-locked successor and back, and must read them exactly as `parseVoucherToken` does.
  */
 export function voucherOfSecret(secret: string, documents?: VoucherDocuments): SignedVoucherFields | null {
+  // Without documents the answer is a pure function of the secret, and every balance re-reads every
+  // proof of every coupon (`couponTotals`), so it is kept like a token's decode.
+  if (documents !== undefined || typeof secret !== 'string') return voucherOfSecretOf(secret, documents)
+  const hit = voucherBySecret.get(secret)
+  if (hit !== undefined) return hit
+  const value = deepFreeze(voucherOfSecretOf(secret, undefined))
+  if (voucherBySecret.size >= MEMO_LIMIT * 4) voucherBySecret.clear()
+  voucherBySecret.set(secret, value)
+  return value
+}
+
+const voucherBySecret = new Map<string, SignedVoucherFields | null>()
+
+function voucherOfSecretOf(secret: string, documents?: VoucherDocuments): SignedVoucherFields | null {
   try {
     const locked = lockedVoucherFrom(secret)
     if (locked) return locked
@@ -935,8 +993,10 @@ export function voucherOfSecret(secret: string, documents?: VoucherDocuments): S
  * travels with (`TokenProof.document`). Null when it is not a voucher or its document is missing.
  */
 export function voucherOfProof(proof: { secret: string; document?: string }): SignedVoucherFields | null {
+  // No document: the reference cannot resolve, so the secret alone answers (and is memoised).
+  if (!proof.document) return voucherOfSecret(proof.secret, undefined)
   const digest = voucherReferenceOf(proof.secret)
-  return voucherOfSecret(proof.secret, digest && proof.document ? { [digest]: proof.document } : undefined)
+  return voucherOfSecret(proof.secret, digest ? { [digest]: proof.document } : undefined)
 }
 
 /**

@@ -75,7 +75,7 @@ describe('home (#265)', () => {
     expect(screen.queryByText('1 voucher expires this week')).toBeNull()
     cleanup()
     open()
-    await screen.findByText('Total balance')
+    await screen.findByTestId('home-total-figure')
     await screen.findAllByRole('img', { name: /^Expires in/ })
     expect(screen.queryByText('1 voucher expires this week')).toBeNull()
   })
@@ -92,8 +92,7 @@ describe('home (#265)', () => {
     h.rows = [row('live', 30 * DAY), row('x1', -DAY), row('x2', -2 * DAY)]
     open()
     await screen.findByText('2 expired vouchers are not counted.')
-    // The total is the one live coupon: the balance line sits right after its label.
-    const total = screen.getByText('Total balance').nextElementSibling
-    expect(total?.textContent).toBe('€2.50')
+    // The total is the one live coupon.
+    expect(screen.getByTestId('home-total-figure').textContent).toBe('€2.50')
   })
 })

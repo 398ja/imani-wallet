@@ -119,6 +119,7 @@ export async function issueCashback(
   })
 
   await record(issued, {
+    voucherValidityDays,
     decimals,
     memo: memo ?? '',
     warrant,
@@ -210,7 +211,14 @@ function signerPubkey(): string | null {
  */
 async function record(
   issued: IssuedCashback,
-  extra: { decimals: number; memo: string; warrant?: string; stallPubkey?: string; terminalPubkey?: string },
+  extra: {
+    decimals: number
+    memo: string
+    warrant?: string
+    stallPubkey?: string
+    terminalPubkey?: string
+    voucherValidityDays?: number
+  },
 ): Promise<void> {
   try {
     const expiresAt = Date.parse(issued.expiresAt)
@@ -224,6 +232,7 @@ async function record(
         memo: extra.memo || undefined,
         // Epoch SECONDS, as the builder documents.
         expiresAt: Number.isNaN(expiresAt) ? undefined : Math.floor(expiresAt / MS_PER_SECOND),
+        voucherValidityDays: extra.voucherValidityDays,
         at: Date.now(),
         issuanceWarrant: extra.warrant,
         merchantId: extra.stallPubkey,

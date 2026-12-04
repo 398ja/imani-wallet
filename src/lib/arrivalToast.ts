@@ -1,3 +1,4 @@
+import { isC2BArrival } from './transactions'
 import { createElement } from 'react'
 import { toast } from 'sonner'
 
@@ -59,8 +60,13 @@ export interface ArrivedVoucher {
   face_unit?: string
   face_decimals?: number
   sender_pubkey?: string
+  /** The voucher's issuer. Equal to the recipient on a C2B payment, which hides the sender. */
+  merchant_id?: string
   memo?: string
 }
+
+/** C2B bundles seen this session: their toast never names the customer. */
+const c2bBundles = new Set<string>()
 
 /**
  * Announce an arrival. Safe to call for anything dm-poll redeemed; it decides
@@ -122,7 +128,8 @@ export function announceArrival(
 
     toast.success(
       createElement(ReceivedPaymentToast, {
-        pubkey: voucher.sender_pubkey,
+        // C2B: a stall is not shown who paid it. The sender stays on the stored row.
+        pubkey: isC2BArrival(voucher.merchant_id, recipientPubkey) ? undefined : voucher.sender_pubkey,
         amount,
         memo: voucher.memo,
       }),
@@ -238,6 +245,7 @@ export async function announceBundleArrival(
     }
     if (!wantsInApp(recipientPubkey, 'voucher_received')) return
 
+    if (isC2BArrival(voucher.merchant_id, recipientPubkey)) c2bBundles.add(declared.bundleId)
     const unit = voucher.face_unit ?? ''
     const session = bundleEpoch()
     const result = await trackArrival(recipientPubkey, {
@@ -303,7 +311,7 @@ function renderBundle(
   else live.delete(view.bundleId)
 
   const message = createElement(ReceivedPaymentToast, {
-    pubkey: view.senderPubkey || undefined,
+    pubkey: c2bBundles.has(view.bundleId) ? undefined : view.senderPubkey || undefined,
     amount: words.amount,
     memo,
     progress: words.progress,

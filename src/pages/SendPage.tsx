@@ -1,6 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Check, ChevronRight } from 'lucide-react'
+import { AlertTriangle, Check } from 'lucide-react'
+import type { VoucherRow } from '@imani/wallet-storage'
+import { FindField, PassPile, type PileItem } from '../components/ui/PassPile'
+import { usePileFilter } from '../hooks/usePileFilter'
+import { soonestExpiring } from '../lib/couponExpiry'
 
 import {
   Button,
@@ -10,9 +14,11 @@ import {
   Alert,
   Panel,
   Input,
+  AmountEntry,
   Centered,
   IdentityInline,
 } from '../components/ui'
+import { SwipeToConfirm } from '../components/ui/SwipeToConfirm'
 import { ScanRecipient } from '../components/ScanRecipient'
 import { SendByLinkOption } from './SendLinkPage'
 import { SwapBackOffer } from '../components/SwapBackOffer'
@@ -29,7 +35,6 @@ import {
   humanName,
   identityLabel,
   useIdentity,
-  useMerchantHandle,
   useMerchantLabel,
 } from '../lib/identity'
 import {
@@ -93,6 +98,8 @@ export function SendPage({ pubkey }: { pubkey: string }) {
   const from = params.get('from')
 
   const [merchants, setMerchants] = useState<Merchant[] | null>(null)
+  // The rows too: the pile's expiry cue reads them.
+  const [rows, setRows] = useState<VoucherRow[]>([])
   const [recipient, setRecipient] = useState<string | null>(params.get('to'))
   /**
    * The NIP-05 they were reached through, when they were reached through one.
@@ -115,7 +122,11 @@ export function SendPage({ pubkey }: { pubkey: string }) {
 
   useEffect(() => {
     // What can be spent, not all that is held: a coupon behind an unconfirmed send is out (#128).
-    listVouchers().then((rows) => setMerchants(toMerchants(withoutInFlight(rows, pubkey))))
+    listVouchers().then((all) => {
+      const spendable = withoutInFlight(all, pubkey)
+      setRows(spendable)
+      setMerchants(toMerchants(spendable))
+    })
   }, [pubkey])
 
   // Before the early returns — hooks cannot be called conditionally. The same
@@ -378,25 +389,8 @@ export function SendPage({ pubkey }: { pubkey: string }) {
         {unchecked && choices.some((o) => wouldAskTheRelay(o.merchant.pubkey)) && (
           <UncheckedRecipient />
         )}
-        <div className="space-y-2">
-          {choices.map((option) => (
-            <button
-              key={key(option)}
-              type="button"
-              onClick={() => setPicked(key(option))}
-              className="pressable flex w-full items-center justify-between rounded-2xl bg-white p-4 text-left dark:bg-mono-900"
-            >
-              <div className="min-w-0">
-                <MerchantName merchant={option.merchant} />
-                <p className="text-sm text-mono-500">
-                  {formatFace(option.totalFaceValue, option)} ·{' '}
-                  {option.vouchers.length === 1 ? '1 voucher' : `${option.vouchers.length} vouchers`}
-                </p>
-              </div>
-              <ChevronRight className="h-5 w-5 text-mono-400" aria-hidden />
-            </button>
-          ))}
-        </div>
+        {/* The same pile as Home: the card you know a stall by is the card you pay with. */}
+        <VoucherPile choices={choices} rows={rows} onPick={setPicked} />
       </Screen>
     )
   }
@@ -470,11 +464,13 @@ export function SendPage({ pubkey }: { pubkey: string }) {
         {stallBlocked && status.step !== 'failed' && stallNote && <Alert>{stallNote}</Alert>}
 
         <div className="space-y-2">
-          <Button
-            size="lg"
-            className="w-full"
-            disabled={status.step === 'sending' || status.step === 'unconfirmed' || stallBlocked}
-            onClick={async () => {
+          <SwipeToConfirm
+            label={asMerchant ? 'Pay' : 'Send'}
+            busy={status.step === 'sending'}
+            busyLabel="Sending…"
+            prompt={status.step === 'unconfirmed' ? 'Still going through' : undefined}
+            disabled={status.step === 'unconfirmed' || stallBlocked}
+            onConfirm={async () => {
               setStatus({ step: 'sending' })
               setProgress(null)
               try {
@@ -522,15 +518,7 @@ export function SendPage({ pubkey }: { pubkey: string }) {
                 }
               }
             }}
-          >
-            {status.step === 'sending'
-              ? 'Sending…'
-              : status.step === 'unconfirmed'
-                ? 'Still going through'
-                : asMerchant
-                  ? 'Pay'
-                  : 'Send'}
-          </Button>
+          />
           <Button
             variant="ghost"
             className="w-full"
@@ -586,36 +574,51 @@ export function SendPage({ pubkey }: { pubkey: string }) {
         </div>
       </Panel>
 
-      <div className="mt-4 space-y-4">
-        <Input
-          label={`Amount (${chosen.unit})`}
-          // `decimal` gives a keypad with a separator; a zero-decimal currency
-          // has nothing to type after the point, so it gets the plain numeric one.
-          inputMode={chosen.decimals > 0 ? 'decimal' : 'numeric'}
-          placeholder={chosen.decimals > 0 ? '0.00' : '0'}
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          autoFocus
+      {/* The voucher being spent, lifted from the pile. Tapping it goes back to choose another. */}
+      <div className="mt-4">
+        <PassPile
+          items={[pileItem(chosen, rows)]}
+          open={key(chosen)}
+          onOpen={() => {
+            if (choices.length > 1) {
+              setPicked(null)
+              setAmount('')
+            }
+          }}
         />
-        <p className="text-sm text-mono-500">
-          {formatFace(chosen.totalFaceValue, chosen)} available from{' '}
-          <MerchantText merchant={chosen.merchant} />
-          {choices.length > 1 && (
+      </div>
+
+      <div className="mt-4 space-y-4">
+        <AmountEntry
+          label={`Amount (${chosen.unit})`}
+          currency={chosen.unit}
+          decimals={chosen.decimals}
+          value={amount}
+          onChange={setAmount}
+          max={chosen.totalFaceValue}
+          autoFocus
+          caption={
             <>
-              {' · '}
-              <button
-                type="button"
-                className="pressable -my-3 inline-block py-3 underline"
-                onClick={() => {
-                  setPicked(null)
-                  setAmount('')
-                }}
-              >
-                change
-              </button>
+              {formatFace(chosen.totalFaceValue, chosen)} available from{' '}
+              <MerchantText merchant={chosen.merchant} />
+              {choices.length > 1 && (
+                <>
+                  {' · '}
+                  <button
+                    type="button"
+                    className="pressable -my-3 inline-block py-3 underline"
+                    onClick={() => {
+                      setPicked(null)
+                      setAmount('')
+                    }}
+                  >
+                    change
+                  </button>
+                </>
+              )}
             </>
-          )}
-        </p>
+          }
+        />
 
         <Input
           label="Note (optional)"
@@ -647,25 +650,39 @@ export function SendPage({ pubkey }: { pubkey: string }) {
   )
 }
 
+/** One send option as a card in the pile. */
+function pileItem(option: SendOption, rows: VoucherRow[]): PileItem {
+  return {
+    key: key(option),
+    pubkey: option.merchant.pubkey,
+    fallbackName: option.merchant.name,
+    total: option.totalFaceValue,
+    unit: option.unit,
+    decimals: option.decimals,
+    count: option.vouchers.length,
+    expiring: soonestExpiring(rows, option.merchant.pubkey)?.state,
+  }
+}
+
 /**
- * A merchant's name on the picker, with their handle under it.
- *
- * A COMPONENT rather than a call, because this renders inside the `choices`
- * map and the lookup is a hook — one per row is the only way to ask for a
- * list of them.
- *
- * The handle is shown here and not on the rows below because this is the
- * screen where merchants are told APART. Two stalls trading under similar
- * names are one tap from each other's coupons, and `@cocoa` under the name is
- * what distinguishes them.
+ * Step 2 as the pass pile. A component of its own because the find field is a hook,
+ * and this step sits after the page's early returns.
  */
-function MerchantName({ merchant }: { merchant: Merchant }) {
-  const name = useMerchantLabel(merchant)
-  const handle = useMerchantHandle(merchant)
+function VoucherPile({
+  choices,
+  rows,
+  onPick,
+}: {
+  choices: SendOption[]
+  rows: VoucherRow[]
+  onPick: (key: string) => void
+}) {
+  const items = useMemo(() => choices.map((o) => pileItem(o, rows)), [choices, rows])
+  const { query, setQuery, shown, findable } = usePileFilter(items)
   return (
     <>
-      <p className="truncate font-medium text-mono-900 dark:text-mono-50">{name}</p>
-      {handle ? <p className="truncate text-xs text-mono-500">{handle}</p> : null}
+      {findable && <FindField query={query} onQuery={setQuery} count={items.length} />}
+      <PassPile items={shown} open={null} onOpen={onPick} query={query} />
     </>
   )
 }
@@ -673,7 +690,7 @@ function MerchantName({ merchant }: { merchant: Merchant }) {
 /**
  * Just the merchant's fetched name, as text.
  *
- * Same reason as `MerchantName` for being a component: these two call sites sit
+ * A component rather than a call: these two call sites sit
  * AFTER this screen's early returns, where a hook cannot be added to the page
  * body without changing the hook order between renders.
  */

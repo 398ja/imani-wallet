@@ -4,7 +4,8 @@ import { ChevronRight, Link2 } from 'lucide-react'
 import type { Voucher } from '@imani/voucher-send'
 import type { VoucherRow } from '@imani/wallet-storage'
 
-import { Alert, BackLink, Button, Centered, Input, Notice, PageHeader, Panel, Screen } from '../components/ui'
+import { Alert, AmountEntry, BackLink, Button, Centered, Input, Notice, PageHeader, Panel, Screen } from '../components/ui'
+import { SwipeToConfirm } from '../components/ui/SwipeToConfirm'
 import { ClaimLinkPanel } from '../components/CashbackClaimLink'
 import { formatFace, parseAmountToMinor, formatDate } from '../lib/format'
 import { roundedOnceTotal, roundingShortfallNote, spendableTotal } from '../lib/couponTotals'
@@ -298,11 +299,13 @@ export function SendLinkPage({ pubkey }: { pubkey: string }) {
         </p>
         {(status.step === 'failed' || status.step === 'unconfirmed') && <Alert>{status.message}</Alert>}
         <div className="space-y-2">
-          <Button
-            size="lg"
-            className="w-full"
-            disabled={status.step === 'sending' || status.step === 'unconfirmed'}
-            onClick={async () => {
+          <SwipeToConfirm
+            label="Make Cashlink"
+            busy={status.step === 'sending'}
+            busyLabel="Making the Cashlink…"
+            prompt={status.step === 'unconfirmed' ? 'Still going through' : undefined}
+            disabled={status.step === 'unconfirmed'}
+            onConfirm={async () => {
               setStatus({ step: 'sending' })
               try {
                 const out = await sendGift({
@@ -332,9 +335,7 @@ export function SendLinkPage({ pubkey }: { pubkey: string }) {
                 }
               }
             }}
-          >
-            {status.step === 'sending' ? 'Making the Cashlink…' : status.step === 'unconfirmed' ? 'Still going through' : 'Make Cashlink'}
-          </Button>
+          />
           <Button
             variant="ghost"
             className="w-full"
@@ -356,29 +357,32 @@ export function SendLinkPage({ pubkey }: { pubkey: string }) {
       <BackLink to={back} label="Back" />
       <PageHeader title="How much?" subtitle="Send to anyone, as a Cashlink" />
       <div className="space-y-4">
-        <Input
+        <AmountEntry
           label={`Amount (${chosen.unit})`}
-          inputMode={chosen.decimals > 0 ? 'decimal' : 'numeric'}
-          placeholder={chosen.decimals > 0 ? '0.00' : '0'}
+          currency={chosen.unit}
+          decimals={chosen.decimals}
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={setAmount}
+          max={chosen.total}
           autoFocus
-        />
-        <p className="text-sm text-mono-500">
-          {formatFace(chosen.total, chosen)} available from <MerchantText merchant={chosen.merchant} />
-          {usable.length > 1 && (
+          caption={
             <>
-              {' · '}
-              <button
-                type="button"
-                className="pressable -my-3 inline-block py-3 underline"
-                onClick={() => { setPicked(null); setAmount('') }}
-              >
-                change
-              </button>
+              {formatFace(chosen.total, chosen)} available from <MerchantText merchant={chosen.merchant} />
+              {usable.length > 1 && (
+                <>
+                  {' · '}
+                  <button
+                    type="button"
+                    className="pressable -my-3 inline-block py-3 underline"
+                    onClick={() => { setPicked(null); setAmount('') }}
+                  >
+                    change
+                  </button>
+                </>
+              )}
             </>
-          )}
-        </p>
+          }
+        />
         <div>
           <p className="mb-2 text-sm font-medium text-mono-700 dark:text-mono-200">Link expires in</p>
           <div className="flex gap-2" role="radiogroup" aria-label="Link expires in">

@@ -35,7 +35,7 @@ import { GATEWAY_PAGE_LIMIT, gatewayAllEvents, gatewayQuery, GatewayUnreachableE
 // — i.e. a developer running the dev server. A deployed build always has the variable, and a
 // page served over https cannot open a ws:// socket at all: the browser refuses mixed content,
 // which is a stronger guarantee than this check.
-// nosemgrep: imani-cleartext-relay-default
+// nosemgrep: semgrep.imani-cleartext-relay-default
 export const RELAY_URL: string = import.meta.env.VITE_RELAY_URL ?? 'ws://localhost:27778'
 
 /**
@@ -54,7 +54,7 @@ export const RELAY_URL: string = import.meta.env.VITE_RELAY_URL ?? 'ws://localho
 // Same reasoning as RELAY_URL above: a build-time default for the local stack, and mixed-content
 // rules stop a deployed page using it.
 export const INTERNAL_RELAY_URL: string =
-  // nosemgrep: imani-cleartext-relay-default
+  // nosemgrep: semgrep.imani-cleartext-relay-default
   import.meta.env.VITE_INTERNAL_RELAY_URL ?? 'ws://nostr-relay:7777'
 
 export interface PublishResult {

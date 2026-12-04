@@ -124,7 +124,7 @@ services:
       # with a `private_key` field, or every key reads back null and the mint
       # dies on PrivateKey.fromString. See deploy/migrate-keys-to-hashi.sh.
       VAULT_HASHI_ENABLED: "${VAULT_HASHI_ENABLED:-false}"
-      VAULT_HASHI_URI: "${VAULT_HASHI_URI:-http://hashicorp-vault:8200}"
+      VAULT_HASHI_URI: "${VAULT_HASHI_URI:-http://hashicorp-vault-local:8200}"
       VAULT_HASHI_AUTH_METHOD: "token"
       VAULT_HASHI_AUTH_TOKEN: "${VAULT_HASHI_TOKEN:-dev-root-token}"
       # V3/V6/V7/V8 arrive after V999, which this database already applied.
@@ -607,10 +607,18 @@ services:
       # "s is marked non-null but is null", which names neither Vault nor the
       # path it could not read.
       VAULT_HASHI_ENABLED: "${VAULT_HASHI_ENABLED:-false}"
-      VAULT_HASHI_URI: "${VAULT_HASHI_URI:-http://hashicorp-vault:8200}"
+      VAULT_HASHI_URI: "${VAULT_HASHI_URI:-http://hashicorp-vault-local:8200}"
       VAULT_HASHI_AUTH_METHOD: "token"
       VAULT_HASHI_AUTH_TOKEN: "${VAULT_HASHI_TOKEN:-dev-root-token}"
       VAULT_HASHI_ENGINE_MOUNT: "${VAULT_HASHI_MOUNT:-cashu}"
+      # Current gateways lock voucher quotes to a pubkey (NUT-20); the mint
+      # refuses with 20009 "no durable quote storage" unless JPA storage is on.
+      CASHU_MINT_JPA_ENABLED: "${CASHU_MINT_JPA_ENABLED:-true}"
+      MINT_DB_URL: "${MINT_DB_URL:-jdbc:postgresql://mint-db:5432/cashu_mint}"
+      MINT_DB_USER: "${MINT_DB_USER:-postgres}"
+      MINT_DB_PASSWORD: "${MINT_DB_PASSWORD:-postgres}"
+      # JPA mode also turns on voucher identity hashing, which refuses to boot unsalted.
+      CASHU_MINT_VOUCHER_IDENTITY_SALT: "${CASHU_MINT_VOUCHER_IDENTITY_SALT:-test-voucher-identity-salt-local-only}"
 
       # mint 0.35.0 rate-limits issuance at 10/minute and 60/day, keyed on the
       # caller's IP. Every service on this stack shares one IP as far as the
@@ -694,6 +702,12 @@ services:
       nostr-relay:
         condition: service_started
     environment:
+      # Non-USD vouchers are priced as BTC/USD x imani-xrate's table. Unset, the
+      # gateway logs xrate_not_configured and every EUR issue fails with
+      # VOUCHER_RATE_UNAVAILABLE (503). The imani-xrate service is defined below
+      # and started by up.sh. Token matches its XRATE_SERVICE_TOKENS.
+      GATEWAY_WALLET_EXCHANGE_RATE_XRATE_URL: "${GATEWAY_WALLET_EXCHANGE_RATE_XRATE_URL:-http://imani-xrate:8095}"
+      GATEWAY_WALLET_EXCHANGE_RATE_XRATE_SERVICE_TOKEN: "${XRATE_SVC_TOKEN_GATEWAY_CUSTOMER:-xrate-local-only-token}"
       SPRING_DATASOURCE_URL: jdbc:postgresql://app-db:5432/imani_customer
       SPRING_DATASOURCE_USERNAME: customer
       SPRING_DATASOURCE_PASSWORD: customer
@@ -1005,6 +1019,50 @@ services:
     volumes:
       - ${WALLET_DEPLOY_DIR:-.}/seed-bottin.sql:/seed-bottin.sql:ro
     restart: "no"
+    networks:
+      - imani-internal
+
+  # Fiat exchange rates (units per USD). gateway-customer prices every non-USD
+  # voucher as BTC/USD x this table; without it EUR issuance fails with
+  # VOUCHER_RATE_UNAVAILABLE. Its database and role already exist on app-db.
+  imani-xrate:
+    image: ${XRATE_IMAGE:-docker.398ja.xyz/staging/imani-xrate:latest}
+    container_name: imani-xrate-test
+    depends_on:
+      app-db:
+        condition: service_healthy
+    environment:
+      XRATE_DB_URL: jdbc:postgresql://app-db:5432/imani_xrate
+      XRATE_DB_USER: xrate
+      XRATE_DB_PASSWORD: xrate-local-only
+      # Must match GATEWAY_WALLET_EXCHANGE_RATE_XRATE_SERVICE_TOKEN on gateway-customer.
+      XRATE_SERVICE_TOKENS: "gateway-customer:xrate-local-only-token,gateway-core:xrate-local-only-token-core"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8095/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+    networks:
+      - imani-internal
+
+  # Dev-mode HashiCorp Vault holding the mint's keyset private keys, which the
+  # vault database only references by t_key.vault_path since V3. In memory:
+  # deploy/seed-hashi.sh reloads the keys from the preload file, and up.sh runs
+  # it after every start.
+  #
+  # Addressed by container name, never the `hashicorp-vault` alias: the unrelated
+  # cashu-mint stack's vault (no `cashu` mount) sits on this network under that
+  # alias, so DNS round-robins between the two and key reads randomly come back
+  # empty ("PrivateKey.fromString: s is marked non-null but is null").
+  hashicorp-vault-local:
+    image: hashicorp/vault:1.18
+    container_name: hashicorp-vault-local
+    command: ["server", "-dev"]
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: dev-root-token
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    cap_add: [IPC_LOCK]
     networks:
       - imani-internal
 

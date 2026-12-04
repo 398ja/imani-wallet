@@ -176,13 +176,13 @@ export function Pass({ pass, to, issuerTo, loadingIssuer, tall }: PassProps) {
 
       <div className={tall ? 'relative flex flex-1 flex-col p-5' : 'relative p-5'}>
         {/*
-          The imani mark, top right (#419): whose wallet this voucher lives in,
-          beside whose stall issued it. The bare mark with no wordmark and no
-          circle: a white mark with a black border that follows its own edges,
-          and a drop shadow, so it reads on any banner, light or dark. Outside
-          the issuer link: it is not the stall.
+          The imani mark, bottom right: whose wallet this voucher lives in. The same
+          corner as on the home pile, so a pass reads the same everywhere. The bare
+          mark with a black border that follows its own edges and a drop shadow, so
+          it reads on any banner, light or dark. Outside the issuer link: it is not
+          the stall.
         */}
-        <span role="img" aria-label="imani" className="absolute right-5 top-5 text-white">
+        <span role="img" aria-label="imani" className="absolute bottom-5 right-5 text-white">
           <ImaniMark
             outlined
             className="h-[18px] w-[18px]"
@@ -200,8 +200,7 @@ export function Pass({ pass, to, issuerTo, loadingIssuer, tall }: PassProps) {
           The whole block, not just the avatar. A 40px circle is a small target
           on a phone, and the name beside it is part of the same idea.
         */}
-        {/* Clear of the mark in the top right, so a long name truncates before it. */}
-        <div className="pr-12">
+        <div>
         <IssuerBlock to={linkIssuer ? issuerTo : undefined}>
           <Avatar
             src={waiting ? undefined : logoUrl}

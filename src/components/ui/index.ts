@@ -4,6 +4,7 @@ export { Avatar } from './Avatar'
 export { Skeleton, SkeletonLine } from './Skeleton'
 export { RemoteImage } from './RemoteImage'
 export { Input } from './Input'
+export { AmountEntry } from './AmountEntry'
 export { Switch } from './Switch'
 export {
   Screen,
@@ -26,3 +27,4 @@ export { ValidationBadge } from './ValidationBadge'
 export { CouponListItem, HistoryListItem, TransactionListItem } from './records'
 export { Pagination } from './Pagination'
 export { usePagination, PAGE_SIZE } from './usePagination'
+export { SegmentedControl, Tag, TagList, FilterArea, NO_MATCH } from './SegmentedControl'

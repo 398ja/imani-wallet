@@ -132,6 +132,21 @@ describe('toContent / toRow', () => {
     expect(after.claimCode).toBe('A1B2C3')
   })
 
+  it('keeps a Cashlink\u2019s voucher validity, which dates the voucher once it is claimed', () => {
+    const cashback = buildCashbackTransaction({
+      cashbackId: 'cb-79',
+      claimCode: 'A1B2C5',
+      amount: 500,
+      unit: 'XAF',
+      decimals: 0,
+      at: 1786891362412,
+      voucherValidityDays: 0,
+    })
+    const after = toTransaction(toRow(String(cashback.id), toContent(toTransaction(cashback))))
+
+    expect(after.voucherValidityDays).toBe(0)
+  })
+
   /** A second device gets the cashback's voucher id and warrant back, so it lists and verifies it too (#144). */
   it('restores a cashback voucher id and warrant on another device', () => {
     // Arrange
