@@ -204,6 +204,26 @@ describe('transactionLabel', () => {
     expect(at('issued')).toBe('Issued')
     expect(at('received')).toBe('Received')
   })
+
+  // Sending a stall's coupon to that same stall is paying it: the Send screen already says "Paid",
+  // and the history must agree. Rows written before this fix carry no flag, so the rule is read
+  // off the row itself (recipient == the coupon's issuer).
+  it('calls a send to the stall that issued the coupon "Paid"', () => {
+    const STALL = 'a'.repeat(64)
+    const FRIEND = 'b'.repeat(64)
+    const send = (to: string) =>
+      transactionLabel(
+        toTransaction(
+          buildSentTransaction({
+            tokenId: 't'.repeat(32), amount: 500, unit: 'gbp', decimals: 2,
+            merchantId: STALL, recipientPubkey: to, at: 1,
+          }),
+        ),
+      )
+    expect(send(STALL)).toBe('Paid')
+    expect(send(STALL.toUpperCase())).toBe('Paid')
+    expect(send(FRIEND)).toBe('Sent')
+  })
 })
 
 describe('buildSentTransaction', () => {

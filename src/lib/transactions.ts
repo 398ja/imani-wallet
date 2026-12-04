@@ -1014,10 +1014,24 @@ export function isVoucherIssuance(row: Pick<WalletTransaction, 'type'>): boolean
   return row.type === 'issued' || row.type === 'cashback'
 }
 
+/**
+ * A `'sent'` row whose recipient is the stall that issued the coupon: the customer paid that stall
+ * with its own coupon (C2B). Read off the stored row, so rows recorded before this existed qualify.
+ */
+export function isPaymentToIssuer(tx: Pick<WalletTransaction, 'type' | 'counterparty' | 'merchantId'>): boolean {
+  return (
+    tx.type === 'sent' &&
+    !!tx.counterparty &&
+    !!tx.merchantId &&
+    tx.counterparty.toLowerCase() === tx.merchantId.toLowerCase()
+  )
+}
+
 /** Human label for the row type. */
 export function transactionLabel(tx: WalletTransaction): string {
   if (tx.type === 'payment') return 'Paid'
-  if (tx.type === 'sent') return 'Sent'
+  // A send to the stall that issued the coupon is a payment to it (the Send screen says "Paid" too).
+  if (tx.type === 'sent') return isPaymentToIssuer(tx) ? 'Paid' : 'Sent'
   if (tx.type === 'cashback') return 'Cashlink'
   // #410 G14: a gift minted locked. Neither row is balance: the memo says where it stands.
   if (tx.type === 'gift_sent') return 'Gift sent'
