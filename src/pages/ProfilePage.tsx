@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   Check,
   Clock,
   Copy,
   Globe,
-  Info,
   Pencil,
-  QrCode,
   Share2,
   type LucideIcon,
 } from "lucide-react";
@@ -146,15 +144,16 @@ export function ProfilePage({
         />
       )}
 
-      {handle && <HandleActions profile={profile} handle={handle} />}
+      {/*
+        Share sits under the card: Copy moved onto the handle pill, so this is
+        the other way to hand the handle over, where a share sheet exists.
+      */}
+      {handle && <ShareHandle handle={handle} />}
 
-      {profile.about && (
-        <Field icon={Info} label="About">
-          <p className="whitespace-pre-wrap text-mono-900 dark:text-mono-50">
-            {profile.about}
-          </p>
-        </Field>
-      )}
+      {/*
+        No About, even when the record carries one: this page is for being
+        found and paid. The field still lives in the record and the edit page.
+      */}
 
       {profile.website && (
         <Field icon={Globe} label="Website">
@@ -351,13 +350,20 @@ function Field({
 }
 
 /**
- * The card. A `Pass` for the one thing in the wallet that is not a coupon.
+ * The card, Option A of the profile redesign: banner, face, name, and the code
+ * open beneath them.
  *
- * The strip, the identity row and the barcode are `Pass`'s layout, on the app's
- * own surface rather than an issuer's colours —
- * nobody issued this one. The merchant badge on the avatar comes free: `Avatar`
- * resolves it from the pubkey, so a stall owner's card wears the same mark here
- * that their customers see.
+ * The code used to sit behind a glyph so the page was not a white slab on the
+ * visits nobody scans. The redesign trades that back: this screen is where you
+ * come when someone is in front of you, so the code is the first thing under
+ * your face. Tapping it still opens the large version with the face inset.
+ *
+ * Edit rides on the banner as a frosted chip, on the thing it edits, instead
+ * of competing with the code for the identity row. `.material` gives it the
+ * header's blur, and its reduced-transparency rule makes it solid.
+ *
+ * The handle pill is both the label for the code and the copy target: it shows
+ * the short `@song` and copies the full `song@domain` that resolves.
  */
 function IdentityCard({
   profile,
@@ -370,74 +376,166 @@ function IdentityCard({
   onEnlarge: () => void;
   onFinish?: () => void;
 }) {
-  const navigate = useNavigate();
+  const loading = profileUnknown(profile);
+  const shown = handleShown(profile);
+  const dataUrl = useQrCode(handle ?? "");
+  const firstName = profile.displayName?.trim().split(/\s+/)[0];
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-mono-200 bg-white dark:border-mono-800 dark:bg-mono-900">
-      {profile.banner && (
-        // Issuer-supplied URL, same treatment as the pass strip: no referrer, a
-        // placeholder while it loads, and a dead link leaving a plain band
-        // rather than a broken-image icon.
-        <RemoteImage
-          src={profile.banner}
-          className="h-24 w-full bg-mono-100 dark:bg-mono-800"
+    <div>
+      {/* The band is drawn with or without a banner image: the Edit chip needs
+          somewhere to sit, and a plain band reads as "no banner yet". */}
+      <div className="relative h-28 overflow-hidden rounded-[20px] bg-mono-100 dark:bg-mono-800">
+        {profile.banner && (
+          <RemoteImage
+            src={profile.banner}
+            className="h-full w-full bg-mono-100 dark:bg-mono-800"
+          />
+        )}
+        <Link
+          to="/settings/profile"
+          aria-label="Edit profile"
+          // 32px chip, 44px target: the pseudo-element widens the hit area
+          // without growing a chip that sits over somebody's photo.
+          className="pressable material absolute right-2.5 top-2.5 flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-mono-900 shadow-sm outline-none ring-mono-400 before:absolute before:-inset-1.5 before:content-[''] focus-visible:ring-2 dark:text-mono-50"
+        >
+          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+          Edit
+        </Link>
+      </div>
+
+      <div className="-mt-10 flex flex-col items-center text-center">
+        <Avatar
+          src={profile.picture}
+          name={profileName(profile)}
+          pubkey={profile.pubkey}
+          loading={loading}
+          framed
+          size="xl"
         />
-      )}
+        {loading ? (
+          <div className="mt-2 flex justify-center" aria-busy="true">
+            <SkeletonLine text="text-lg font-semibold" width="w-40" />
+          </div>
+        ) : (
+          profile.displayName && (
+            <p className="mt-2 max-w-full truncate text-lg font-semibold tracking-[-0.01em] text-mono-900 dark:text-mono-50">
+              {profile.displayName}
+            </p>
+          )
+        )}
+      </div>
 
-      <div className="p-5">
-        <div className="flex items-center gap-3">
-          {/* `loading` so the circle pulses rather than showing initials taken
-              from the npub `profileName` falls back to — "NP" is not anyone. */}
-          <Avatar
-            src={profile.picture}
-            name={profileName(profile)}
-            pubkey={profile.pubkey}
-            loading={profileUnknown(profile)}
-            size="lg"
-          />
-          {/* Deliberately not `profileName`, which falls back through the
-              handle to a shortened npub — see `IdentityLines`. */}
-          <IdentityLines
-            profile={profile}
-            shown={handleShown(profile)}
-            className="min-w-0 flex-1"
-            onFinish={onFinish}
-          />
-          {/* Both controls belong on the card, next to what they act on — not
-              as full-width buttons below the fold. 44px targets, 16px glyphs,
-              and only the last one pulled out to the card's own padding.
-
-              Show, then Edit: showing the code is what this screen is for, and
-              the pencil is the rarer errand. The code itself stays behind the
-              glyph rather than sitting open on the card — you reach for it when
-              somebody is in front of you, and until then it is a white slab in
-              the middle of your own profile. */}
-          {handle && (
-            <button
-              type="button"
-              onClick={onEnlarge}
-              aria-label={`Show ${handleNoun(profile)} code`}
-              className={ICON_BUTTON}
-            >
-              <QrCode className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
+      <div className="mt-4 flex flex-col items-center gap-3.5 rounded-2xl border border-mono-200 bg-white p-5 dark:border-mono-800 dark:bg-mono-900">
+        {handle && (
           <button
             type="button"
-            onClick={() => navigate("/settings/profile")}
-            aria-label="Edit profile"
-            className={`${ICON_BUTTON} -mr-2`}
+            onClick={onEnlarge}
+            aria-label={`Show ${handleNoun(profile)} code full size`}
+            // White even in dark mode: a code scans on white, and the gutter is
+            // the quiet zone, not decoration.
+            className="pressable w-full max-w-[220px] rounded-xl bg-white p-2 outline-none ring-mono-400 focus-visible:ring-2"
           >
-            <Pencil className="h-4 w-4" aria-hidden="true" />
+            {dataUrl ? (
+              <CodeWithFace profile={profile} dataUrl={dataUrl} shown={shown} />
+            ) : (
+              <span className="block aspect-square w-full" />
+            )}
           </button>
-        </div>
+        )}
+        {loading ? (
+          <SkeletonLine text="text-sm" width="w-28" />
+        ) : (
+          <HandlePill
+            profile={profile}
+            handle={handle}
+            shown={shown}
+            onFinish={onFinish}
+          />
+        )}
+        {!loading && profile.nip05 && firstName && (
+          <p className="text-center text-sm text-mono-500">
+            Scan to pay or find {firstName}
+          </p>
+        )}
       </div>
     </div>
   );
 }
 
-const ICON_BUTTON =
-  "pressable flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-mono-500 outline-none ring-mono-400 hover:text-mono-900 focus-visible:ring-2 dark:hover:text-mono-50";
+/**
+ * The handle, as a pill that copies it.
+ *
+ * Shows `@song`, copies `song@domain` (see the page comment). The confirmation
+ * swaps in place, in the pill the finger is on, for 1.4s: opacity only, so it
+ * is already the reduced-motion form. An account with no handle says so, and
+ * the pill becomes "Copy account key" (#324), or the way to finish (#332).
+ */
+function HandlePill({
+  profile,
+  handle,
+  shown,
+  onFinish,
+}: {
+  profile: Profile;
+  handle: string | null;
+  shown: string;
+  onFinish?: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  if (onFinish) {
+    return (
+      <button
+        type="button"
+        onClick={onFinish}
+        className="pressable inline-flex min-h-11 items-center rounded-full bg-mono-100 px-4 text-[15px] font-medium text-mono-900 outline-none ring-mono-400 focus-visible:ring-2 dark:bg-mono-800 dark:text-mono-50"
+      >
+        Finish your profile
+      </button>
+    );
+  }
+  if (!handle) return null;
+
+  const hasHandle = !!profile.nip05;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(handle);
+      setCopied(true);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1400);
+    } catch {
+      // Clipboard denied. Share is the other way out, and the code still scans.
+    }
+  };
+
+  return (
+    <>
+      {!hasHandle && <p className="text-sm text-mono-500">{shown}</p>}
+      <button
+        type="button"
+        onClick={copy}
+        aria-label={hasHandle ? `Copy handle ${shown}` : "Copy account key"}
+        className="pressable inline-flex min-h-11 items-center gap-2 rounded-full bg-mono-100 py-2 pl-4 pr-2 text-[15px] font-medium text-mono-900 outline-none ring-mono-400 focus-visible:ring-2 dark:bg-mono-800 dark:text-mono-50"
+      >
+        <span>{hasHandle ? shown : "Copy account key"}</span>
+        <span className="grid h-7 w-7 place-items-center rounded-full bg-white dark:bg-mono-700">
+          {copied ? (
+            <Check className="swap-in h-[15px] w-[15px]" aria-hidden="true" />
+          ) : (
+            <Copy className="h-[15px] w-[15px]" aria-hidden="true" />
+          )}
+        </span>
+      </button>
+      {/* The capsule: announced politely, shown for as long as the check. */}
+      <span aria-live="polite" className="-mt-2 h-4 text-xs font-medium text-mono-500">
+        {copied && <span className="swap-in">Copied</span>}
+      </span>
+    </>
+  );
+}
 
 /**
  * The code with the account's face in the middle of it.
@@ -490,59 +588,23 @@ function CodeWithFace({
 }
 
 /**
- * Copy and Share: the two ways to hand somebody a handle that are not a camera.
- * Both are RedeemPage's, verbatim — same job, so the same controls and the same
- * words. Share renders only where the API exists.
- *
- * What goes on the clipboard and into the share sheet is the FULL `song@domain`
- * while the screen says `@song`. That is deliberate and it is the whole reason
- * these buttons exist: the short form is a name, and the long one is the string
- * that resolves.
+ * Share: the other way to hand somebody a handle that is not a camera. Copy
+ * lives on the handle pill now. Renders only where the share API exists, and
+ * falls back to the clipboard when the sheet could not open.
  */
-function HandleActions({
-  profile,
-  handle,
-}: {
-  profile: Profile;
-  handle: string;
-}) {
-  const [copied, setCopied] = useState(false);
-  const shareable = canShare();
-  const noun = handleNoun(profile);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(handle);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard denied. Share is the other way out, and the code still scans.
+function ShareHandle({ handle }: { handle: string }) {
+  if (!canShare()) return null;
+  const share = async () => {
+    if (!(await shareText(handle))) {
+      await navigator.clipboard?.writeText(handle).catch(() => undefined);
     }
   };
-
-  // Falls back to the clipboard when the sheet could not open, so the control
-  // never does nothing. `copy` already owns the "Copied" feedback.
-  const share = async () => {
-    if (!(await shareText(handle))) await copy();
-  };
-
   return (
-    <div className="mt-3 flex gap-3">
-      <button type="button" onClick={copy} className={ACTION}>
-        {copied ? (
-          <Check className="h-4 w-4" aria-hidden="true" />
-        ) : (
-          <Copy className="h-4 w-4" aria-hidden="true" />
-        )}
-        {/* The control keeps its name through the action: Copy → Copied. */}
-        <span aria-live="polite">{copied ? "Copied" : `Copy ${noun}`}</span>
+    <div className="mt-3 flex">
+      <button type="button" onClick={share} className={ACTION}>
+        <Share2 className="h-4 w-4" aria-hidden="true" />
+        Share
       </button>
-      {shareable && (
-        <button type="button" onClick={share} className={ACTION}>
-          <Share2 className="h-4 w-4" aria-hidden="true" />
-          Share
-        </button>
-      )}
     </div>
   );
 }
