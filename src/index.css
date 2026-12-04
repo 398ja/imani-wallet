@@ -373,3 +373,25 @@
     opacity: 1;
   }
 }
+
+/*
+ * Home's total (HomeTotal): the next currency's figure cross-fades in, its 3px blur clearing.
+ * Opacity and filter only, no travel. Reduced motion: no animation at all (the component also
+ * skips the class, this is the belt to that brace).
+ */
+@keyframes total-fade {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+.total-fade {
+  animation: total-fade 220ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .total-fade { animation: none; }
+}

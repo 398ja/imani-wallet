@@ -70,7 +70,7 @@ describe('home pile', () => {
   it('a tapped stall opens its stall page directly', async () => {
     h.rows = [row('a', 30 * DAY), row('b', 30 * DAY)]
     open()
-    expect(await screen.findByText('Total balance')).toBeTruthy()
+    expect(await screen.findByTestId('home-total-figure')).toBeTruthy()
     const card = (await screen.findAllByText('Test Stall'))[0].closest('button') as HTMLButtonElement
     fireEvent.click(card)
     expect(screen.getByText(`stall page ${STALL}`)).toBeTruthy()
