@@ -15,6 +15,7 @@ import { toMerchants, totalFaceValue, walletTotals, withPastMerchants, type Merc
 import { toTransaction } from '../lib/transactions'
 import { PastDueBanner } from '../components/MonthlyPaymentNotices'
 import { HomeTotal } from '../components/HomeTotal'
+import { useAvatarInset } from '../hooks/useAvatarInset'
 
 /**
  * Home: what this customer holds in total, the merchants it came from, and the
@@ -74,16 +75,17 @@ export function MerchantsPage({ pubkey = '' }: { pubkey?: string }) {
   // unit is its own figure, one at a time, largest first (HomeTotal cycles them).
   const totals = merchants ? walletTotals(merchants) : null
   const expired = expiredCount(rows)
+  const { ref: totalRef, inset } = useAvatarInset<HTMLDivElement>([totals === null])
 
   return (
     <Screen>
       {/*
-        First thing on Home, so it sits directly under the header's avatar: `-mx-1` takes
-        Screen's 20px gutter to the header's 16px, the avatar's left edge. On the page, not in
+        First thing on Home, so it sits directly under the header's avatar, its left edge
+        measured from the avatar (the key-backup icon left of it stays put). On the page, not in
         Header, so no other screen changes; a terminal never renders this page (its Home is
         MerchantHomePage), and HomeTotal hides itself on one anyway.
       */}
-      <div className="-mx-1 -mt-3">
+      <div ref={totalRef} data-home-total="" className="-mt-3" style={{ marginLeft: inset ? `${inset}px` : undefined }}>
         <HomeTotal pubkey={pubkey} totals={totals} />
         {/* #265: an expired coupon leaves the balance, as it always did, but no longer silently. */}
         {expired > 0 && (
