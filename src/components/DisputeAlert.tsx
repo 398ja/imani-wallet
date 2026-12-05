@@ -99,7 +99,7 @@ export function DisputeEvidencePanel({
 
   const stage = async () => {
     setBusy('staging')
-    const out = await prefillEvidence(ref)
+    const out = await prefillEvidence(ref, redemptions)
     setBusy('idle')
     if (out.kind === 'staged') {
       setNote(

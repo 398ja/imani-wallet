@@ -107,7 +107,8 @@ describe('evidence pack client', () => {
       { at: Date.parse('2026-12-03T10:00:00Z'), amountWords: '£4.00' },
       { at: Date.parse('2026-12-02T10:00:00Z'), amountWords: '£6.00' },
     ])
-    expect(text).toContain("REDEMPTIONS RECORDED BY THE STALL'S WALLET")
+    expect(text).toContain("## Redemptions recorded by this business's own Imani wallet (its records, not the payment service's)")
+    expect(text).toContain('2 Dec 2026, 10:00 UTC: £6.00 spent at this business')
     expect(text.indexOf('£6.00')).toBeLessThan(text.indexOf('£4.00'))
   })
 
@@ -128,6 +129,19 @@ describe('evidence pack client', () => {
     expect(await fetchEvidencePack('pi_1')).toBeUndefined()
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
     expect(await fetchEvidencePack('pi_1')).toBeUndefined()
+  })
+
+  it('prefill sends the wallet’s redemptions, newest 50, as ISO time and amount', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ filled: [], kept: [] }) })
+    vi.stubGlobal('fetch', fetchMock)
+    const many = Array.from({ length: 60 }, (_, i) => ({ at: Date.parse('2026-12-01T00:00:00Z') + i * 60_000, amountWords: '£1.00' }))
+
+    await prefillEvidence('pi_1', many)
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body.redemptions).toHaveLength(50)
+    expect(body.redemptions[0]).toEqual({ at: new Date(many[59].at).toISOString(), amount: '£1.00' })
+    expect(fetchMock.mock.calls[0][1].headers['Content-Type']).toBe('application/json')
   })
 
   it('prefill: staged, closed (409) and failed', async () => {

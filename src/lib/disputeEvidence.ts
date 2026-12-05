@@ -85,13 +85,24 @@ export async function fetchEvidencePack(pi: string): Promise<EvidencePack | unde
   }
 }
 
-/** Stage the pack in Stripe without submitting it. */
-export async function prefillEvidence(pi: string): Promise<PrefillOutcome> {
+/** The most redemptions payment-adapter takes with one prefill; the newest are kept. */
+export const MAX_PREFILL_REDEMPTIONS = 50
+
+/**
+ * Stage the pack in Stripe without submitting it, with the redemptions this wallet recorded. The
+ * adapter adds them to the dispute's activity log, labelled as the stall's own records.
+ */
+export async function prefillEvidence(pi: string, redemptions: LocalRedemption[] = []): Promise<PrefillOutcome> {
+  const sent = [...redemptions]
+    .sort((a, b) => b.at - a.at)
+    .slice(0, MAX_PREFILL_REDEMPTIONS)
+    .map((r) => ({ at: new Date(r.at).toISOString(), amount: r.amountWords }))
   try {
     const response = await fetch(url(pi, '/prefill'), {
       method: 'POST',
       credentials: 'include',
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ redemptions: sent }),
     })
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>
     if (response.ok) return { kind: 'staged', filled: strings(body.filled), kept: strings(body.kept) }
@@ -117,10 +128,28 @@ export interface LocalRedemption {
  */
 export function evidenceText(pack: EvidencePack, redemptions: LocalRedemption[]): string {
   if (redemptions.length === 0) return pack.plainText
+  // The same words and time format payment-adapter stages in Stripe's access_activity_log, so the
+  // printed pack and the Stripe dispute read the same.
   const lines = [...redemptions]
     .sort((a, b) => a.at - b.at)
-    .map((r) => `- ${new Date(r.at).toISOString()}: ${r.amountWords} redeemed at the stall`)
-  return `${pack.plainText.trimEnd()}\n\nREDEMPTIONS RECORDED BY THE STALL'S WALLET\n${lines.join('\n')}\n`
+    .map((r) => `${utcStamp(r.at)}: ${r.amountWords} spent at this business`)
+  return `${pack.plainText.trimEnd()}\n\n## Redemptions recorded by this business's own Imani wallet (its records, not the payment service's)\n${lines.join('\n')}\n`
+}
+
+const UTC_PARTS = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** "5 Dec 2026, 10:37 UTC", as payment-adapter writes times. */
+export function utcStamp(ms: number): string {
+  const p = Object.fromEntries(UTC_PARTS.formatToParts(new Date(ms)).map((x) => [x.type, x.value]))
+  return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} UTC`
 }
 
 /** Save the text as a file. */

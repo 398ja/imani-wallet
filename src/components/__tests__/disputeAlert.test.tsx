@@ -122,7 +122,7 @@ describe('DisputeEvidencePanel', () => {
       reader.onload = () => resolve(String(reader.result))
       reader.readAsText(saved!)
     })
-    expect(text).toContain('£10.00 redeemed at the stall')
+    expect(text).toContain('£10.00 spent at this business')
   })
 
   it('offers no actions once the deadline has passed', () => {
